@@ -587,7 +587,7 @@ function LiveLootApp() {
       });
       if (error) throw error;
       const count = added as { items: number; bosses: number } | null;
-      const message = `${incomingBosses.length} confirmed bosses and ${count?.items || 0} new observed drops saved. They will appear in future ${selected.content_type} events. Everloot data as of ${body.dataAsOf ? new Date(body.dataAsOf).toLocaleString() : "unknown"}; missing drops remain unknown.`;
+      const message = `${incomingBosses.length} bosses and ${count?.items || 0} new reported drops saved. They will appear in future ${selected.content_type} events. Everloot data as of ${body.dataAsOf ? new Date(body.dataAsOf).toLocaleString() : "unknown"}; missing drops remain unknown.`;
       setCatalogStatus(message);
       setToast(`${incomingBosses.length} bosses and ${count?.items || 0} new drops saved`);
       await loadEvent(selected.id);

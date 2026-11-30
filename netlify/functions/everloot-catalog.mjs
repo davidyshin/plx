@@ -72,6 +72,18 @@ export function reportedDrops(rates, npcIds) {
   return rates.filter((rate) => known.has(rate.sourceNpcId) && Number.isSafeInteger(rate.itemId) && rate.itemId > 0 && Number(rate.reporters) >= 1 && Number(rate.drops) >= 1);
 }
 
+export function exactNpcId(name, hits, rates) {
+  const normalized = name.trim().toLocaleLowerCase("en-US");
+  const ids = new Set();
+  for (const hit of hits) {
+    if (hit.kind === "npc" && hit.name?.trim().toLocaleLowerCase("en-US") === normalized && hit.gameVersion === "forever" && Number.isSafeInteger(hit.gameId) && hit.gameId > 0) ids.add(hit.gameId);
+  }
+  for (const rate of rates) {
+    if (rate.sourceName?.trim().toLocaleLowerCase("en-US") === normalized && Number.isSafeInteger(rate.sourceNpcId) && rate.sourceNpcId > 0) ids.add(rate.sourceNpcId);
+  }
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
 export function renderUrlForNpc(manifest, assetBase, npcId) {
   if (manifest?.schema !== "everloot.game-renders/1") return null;
   const display = manifest.npcs?.[String(npcId)];
@@ -139,8 +151,24 @@ export async function handler(event) {
     if (!bosses.length) return json(200, { items: [], bosses: [], diagnostics, instanceMapId, dataAsOf: encounters.dataAsOf,
       message: encounterRows.length ? `${encounterRows.length} public encounter reports were found for this instance, but no boss name was corroborated by three installs yet.` : `No public encounter reports were found for instance map ${instanceMapId}. Everloot may still list bosses from game files, labelled unconfirmed.` });
 
+    // ENCOUNTER_END on Forever often omits creature IDs. Match a unique exact NPC name
+    // from Everloot's own NPC catalog or named drop sources when reports have no ID.
+    const [drops, npcMatches] = await Promise.all([
+      pages("/api/rollups/drops", "rates", 25),
+      Promise.all(bosses.map(async (boss) => {
+        if (boss.npcIds.length) return [];
+        try {
+          const found = await get(`/api/tools/get_by_name?${new URLSearchParams({ name: boss.name, kind: "npc" })}`);
+          return Array.isArray(found.answer?.hits) ? found.answer.hits : [];
+        } catch { return []; }
+      })),
+    ]);
+    for (const [index, boss] of bosses.entries()) {
+      if (boss.npcIds.length) continue;
+      const id = exactNpcId(boss.name, npcMatches[index], drops.rows);
+      if (id !== null) { boss.npcId = id; boss.npcIds = [id]; }
+    }
     const npcIds = [...new Set(bosses.flatMap((boss) => boss.npcIds))];
-    const drops = npcIds.length ? await pages("/api/rollups/drops", "rates", 25) : { rows: [], dataAsOf: null };
     const candidates = bosses.flatMap((boss) => reportedDrops(drops.rows, boss.npcIds).map((rate) => ({ itemId: rate.itemId, bossName: boss.name, reporters: rate.reporters })));
     const uniqueItemIds = [...new Set(candidates.map((item) => item.itemId))];
     const tooltips = new Map();

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { confirmedBosses, reportedDrops, renderUrlForNpc, instanceMapIdFromHit } from "../netlify/functions/everloot-catalog.mjs";
+import { confirmedBosses, exactNpcId, reportedDrops, renderUrlForNpc, instanceMapIdFromHit } from "../netlify/functions/everloot-catalog.mjs";
 
 test("an instance catalog hit uses extId as its Map.db map ID", () => {
   assert.equal(instanceMapIdFromHit({ kind: "instance", extId: "329" }), 329);
@@ -37,4 +37,12 @@ test("boss model art resolves through Everloot's render manifest", () => {
   const manifest = { schema: "everloot.game-renders/1", npcs: { 77: 12 }, creatureDisplays: { 12: picture } };
   assert.equal(renderUrlForNpc(manifest, "https://assets.everloot.app/build-123", 77), `https://assets.everloot.app/${picture}`);
   assert.equal(renderUrlForNpc(manifest, "https://assets.everloot.app/build-123", 78), null);
+});
+
+test("a boss without encounter creature ids can use one exact Forever NPC match", () => {
+  const hits = [{ kind: "npc", name: "Edwin VanCleef", gameVersion: "forever", gameId: 639 }];
+  assert.equal(exactNpcId("Edwin VanCleef", hits, []), 639);
+  assert.equal(exactNpcId("Edwin VanCleef", [], [{ sourceName: "Edwin VanCleef", sourceNpcId: 639 }]), 639);
+  assert.equal(exactNpcId("Edwin VanCleef", hits, [{ sourceName: "Edwin VanCleef", sourceNpcId: 640 }]), null);
+  assert.equal(exactNpcId("Edwin VanCleef", [{ kind: "npc", name: "Edwin VanCleef", gameVersion: "classic", gameId: 639 }], []), null);
 });
