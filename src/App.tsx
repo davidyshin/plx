@@ -356,6 +356,7 @@ export default function App() {
         <nav>
           <a href="#roster">roster</a>
           <a href="#composition">composition</a>
+          <a href="/loot/">loot reserves</a>
           {discordConnected ? (
             <div className="account-actions">
               <div className="discord-profile">
@@ -396,6 +397,7 @@ export default function App() {
               </button>
               <a href="#roster">view roster</a>
               <a href="/plxtogether/">PlxTogether addon</a>
+              <a href="/loot/">loot reserves</a>
             </div>
           </div>
           <div className="hero-panel">

@@ -1,0 +1,140 @@
+.loot-app{min-height:100vh;background:#0d1210;color:#e7ebe5;font-family:'DM Sans',sans-serif}
+.loot-app *{box-sizing:border-box}
+.loot-app button,.loot-app input,.loot-app select{font:inherit}
+.loot-app button{cursor:pointer;transition:background .18s ease,border-color .18s ease,transform .18s ease,opacity .18s ease}
+.loot-app button:hover:not(:disabled){transform:translateY(-1px)}
+.loot-app button:disabled{cursor:not-allowed;opacity:.42}
+.loot-app a{color:inherit;text-decoration:none}
+.loot-header{position:relative;inset:auto;z-index:auto;height:auto;min-height:76px;padding:14px max(4vw,24px);display:flex;align-items:center;gap:32px;background:#0a0e0c;border-bottom:1px solid #ffffff13;backdrop-filter:none}
+.loot-brand{display:flex;align-items:center;gap:11px;font:800 19px Cinzel,serif;letter-spacing:.09em}
+.loot-brand img{width:40px;height:40px;border-radius:50%;object-fit:cover}
+.loot-brand small{display:block;color:#8e9b91;font:700 10px 'DM Sans',sans-serif;letter-spacing:.16em;text-transform:uppercase}
+.loot-header nav{display:flex;gap:24px;margin-left:auto;color:#99a59c;font-size:14px}
+.loot-header nav a.active{color:#e3c68e}
+.loot-main{width:min(1320px,92vw);margin:auto;padding:42px 0 100px}
+.loot-topline{display:flex;justify-content:space-between;gap:16px;margin-bottom:19px;color:#89998e;font-size:11px;font-weight:700;letter-spacing:.15em;text-transform:uppercase}
+.loot-online-dot{display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:#9fca8b;box-shadow:0 0 10px #9fca8b77}
+.loot-primary,.loot-small,.loot-subtle,.loot-reserved{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:9px 15px;border-radius:6px;font-size:13px;font-weight:800}
+.loot-primary{border:1px solid #d7b979;background:#d1b06c;color:#121711}
+.loot-primary:hover{background:#e4c88d}
+.loot-small{border:1px solid #8c7550;background:#332b1c;color:#f5dfa9}
+.loot-small:hover{background:#473720}
+.loot-subtle{border:1px solid #ffffff24;background:#1a231d;color:#dce6dc}
+.loot-subtle:hover{background:#26332b}
+.loot-reserved{border:1px solid #669a77;background:#1d3828;color:#b7e3bf}
+.loot-event-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:30px;min-height:235px;padding:38px 44px;border:1px solid #87745470;border-radius:13px;background:radial-gradient(circle at 88% 12%,#4d3925 0,#263026 31%,#182019 70%);animation:loot-rise .45s ease both}
+.loot-event-hero:after{content:"";position:absolute;inset:auto -20% -100px 15%;height:160px;border-radius:50%;background:#b9954c12;filter:blur(34px);pointer-events:none}
+.loot-event-hero.is-open{border-color:#a88b58}
+.loot-eyebrow{display:inline-flex;align-items:center;gap:8px;color:#dec58c;font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}
+.loot-event-hero h1{margin:12px 0 7px;font:700 clamp(32px,4.5vw,56px) Cinzel,serif;line-height:1.1}
+.loot-event-hero p{margin:0 0 22px;color:#d0d7cc;font-size:17px}
+.loot-hero-note{color:#aebaab;font-size:13px}
+.loot-hero-side{display:flex;flex-direction:column;align-items:center;min-width:145px;color:#c0cbbd;text-align:center;font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.loot-hero-side strong{font:700 58px Cinzel,serif;color:#e5c98d;line-height:1}
+.loot-event-switch{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0 24px;flex-wrap:wrap}
+.loot-event-tabs,.loot-inline{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.loot-event-tabs>button,.loot-history summary,.loot-history button{display:inline-flex;align-items:center;gap:7px;padding:10px 13px;border:1px solid #ffffff1c;border-radius:6px;background:#151c17;color:#afb9ae;font-size:13px}
+.loot-event-tabs>button.selected,.loot-history button.selected{border-color:#b19561;color:#efd6a2;background:#2c2b20}
+.loot-history{position:relative}
+.loot-history summary{cursor:pointer;list-style:none}
+.loot-history summary::-webkit-details-marker{display:none}
+.loot-history>div{position:absolute;z-index:8;top:44px;left:0;display:grid;gap:4px;min-width:220px;padding:7px;border:1px solid #ffffff24;border-radius:7px;background:#1b251e;box-shadow:0 14px 35px #0009}
+.loot-history button{text-align:left}
+.loot-workspace{display:grid;grid-template-columns:minmax(0,1fr) 335px;gap:20px;align-items:start}
+.loot-primary-column,.loot-secondary-column{display:grid;gap:18px;min-width:0}
+.loot-card,.loot-gate{padding:24px;border:1px solid #ffffff17;border-radius:10px;background:#17201a;box-shadow:0 5px 30px #00000014;animation:loot-rise .35s ease both}
+.loot-card h2,.loot-card h3{margin:0;color:#edf1e9}
+.loot-card h2{font:700 20px Cinzel,serif}
+.loot-card h3{font:700 16px Cinzel,serif}
+.loot-card p{color:#a7b6a9;line-height:1.5;font-size:13px}
+.loot-section-title{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:17px}
+.loot-section-title h2{display:flex;align-items:center;gap:9px}
+.loot-section-title>span{color:#d3bb87;font-size:12px;white-space:nowrap}
+.loot-profile-card form{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.loot-profile-card form label{flex:1;min-width:150px}
+.loot-profile-card p{margin:12px 0 0;color:#8fa093}
+.loot-app label{display:flex;flex-direction:column;gap:7px;color:#aebdb0;font-size:12px;font-weight:700}
+.loot-app form{position:static;width:auto;max-height:none;overflow:visible;padding:0;border:0;background:transparent;box-shadow:none}
+.loot-app input,.loot-app select{width:100%;min-height:41px;padding:9px 12px;border:1px solid #58695c;border-radius:6px;outline:none;background:#0f1711;color:#edf4e9}
+.loot-app input:focus,.loot-app select:focus{border-color:#d0b779;box-shadow:0 0 0 3px #d0b77920}
+.loot-reserve-panel .loot-section-title{align-items:end}
+.loot-reserve-panel .loot-section-title h2{margin-top:8px}
+.loot-panel-copy{margin:0 0 20px}
+.loot-search{position:relative;display:flex!important;flex-direction:row!important;align-items:center;gap:9px;margin-bottom:19px;padding-left:12px;border:1px solid #59675c;border-radius:7px;background:#0f1711;color:#91a798}
+.loot-search input{border:0;box-shadow:none!important;padding-left:0}
+.loot-boss{border-top:1px solid #ffffff16;margin-top:10px;padding-top:14px}
+.loot-boss h3{margin:0 0 8px;color:#cfb577;font-size:15px}
+.loot-item{display:flex;align-items:center;gap:12px;min-height:66px;padding:10px 0;border-top:1px solid #ffffff0f}
+.loot-item-block{border-top:1px solid #ffffff13}
+.loot-item-block .loot-item{border-top:0}
+.loot-item-art,.loot-my-art{position:relative;display:grid;place-items:center;flex:none;width:46px;height:46px;overflow:hidden;border:1px solid #8a7755;border-radius:7px;background:#263427;color:#c5ad7e}
+.loot-item-art img,.loot-my-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.loot-my-art{width:34px;height:34px;border-radius:5px}
+.loot-won{display:inline-flex;align-items:center;gap:6px;color:#b8dfb5;font-size:12px;font-weight:800}
+.loot-contenders{display:grid;gap:6px;margin:0 0 12px 58px}
+.loot-contenders>div{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#aebfb0;font-size:12px}
+.loot-contenders button{min-height:30px;padding:5px 9px;font-size:11px}
+.loot-item-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.loot-item-info b{font-size:14px;overflow-wrap:anywhere}
+.loot-item-info small{color:#8ea092;font-size:12px}
+.loot-icon-button{display:grid;place-items:center;width:34px;height:34px;border:0;background:transparent;color:#8ea092}
+.loot-icon-button:hover{color:#e0a4a4}
+.loot-empty{padding:18px;border:1px dashed #ffffff24;border-radius:7px;color:#92a294;font-size:13px}
+.loot-my-card p{margin-bottom:0}
+.loot-my-row{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid #ffffff15;color:#d4e2d4;font-size:13px}
+.loot-my-row svg{flex:none;color:#a9d6b0}
+.loot-my-row span{flex:1}
+.loot-my-row span small{display:block;margin-top:3px;color:#90a392;font-size:11px}
+.loot-my-row button{border:0;background:transparent;color:#b2beb2;font-size:20px}
+.loot-priority-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid #ffffff13}
+.loot-priority-row strong{display:grid;place-items:center;width:29px;height:29px;flex:none;border:1px solid #8c7447;border-radius:50%;color:#ebd197;font-size:12px}
+.loot-priority-row div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.loot-priority-row b{font-size:13px}
+.loot-priority-row small{color:#94a596;font-size:11px}
+.loot-wide{width:100%;margin-top:16px}
+.loot-admin-card details,.loot-dev-card details{border-top:1px solid #ffffff1a;padding-top:14px;color:#d0ddce;font-size:13px}
+.loot-admin-card summary,.loot-dev-card summary{cursor:pointer;font-weight:700}
+.loot-admin-card form,.loot-dev-card form{display:grid;gap:12px;margin-top:15px}
+.loot-admin-card form button,.loot-dev-card form>button{justify-self:start}
+.loot-dev-card .loot-eyebrow{margin-bottom:9px}
+.loot-dev-card h2{margin-bottom:10px}
+.loot-dev-card .loot-inline{margin-top:10px}
+.loot-dev-card .loot-inline input{max-width:150px}
+.loot-item-autocomplete{position:relative}
+.loot-item-autocomplete small{display:block;margin-top:6px;color:#d3bd91;font-size:11px}
+.loot-suggestions{position:absolute;z-index:9;top:100%;left:0;right:0;max-height:240px;overflow:auto;border:1px solid #b09058;border-radius:6px;background:#202c23;box-shadow:0 16px 35px #0009}
+.loot-suggestions button{display:block;width:100%;padding:11px 12px;border:0;border-bottom:1px solid #ffffff17;background:transparent;color:#f2eee4;text-align:left;font-size:13px}
+.loot-suggestions button:hover,.loot-suggestions button:focus{background:#344334}
+.loot-requests{margin:15px 0}
+.loot-requests>div{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:10px 0;border-top:1px solid #ffffff14;font-size:13px}
+.loot-toast{position:fixed;z-index:30;top:20px;right:20px;display:flex;align-items:center;gap:11px;max-width:min(430px,90vw);padding:14px 17px;border:1px solid #8fb58d;border-radius:8px;background:#213a29;color:#e6f2e5;box-shadow:0 16px 42px #0009;font-size:13px;animation:loot-toast-in .25s ease both}
+.loot-toast svg{flex:none;color:#a9d5ad}
+.loot-toast button{margin-left:auto;border:0;background:transparent;color:inherit;font-size:19px}
+.loot-profile-button{white-space:nowrap}
+.loot-profile-callout{display:flex;align-items:center;gap:16px}
+.loot-profile-callout>svg{flex:none;color:#d5bc82}
+.loot-profile-callout>div{flex:1}
+.loot-profile-callout p{margin:6px 0 0}
+.loot-modal-backdrop{position:fixed;z-index:25;inset:0;display:grid;place-items:center;padding:20px;background:#030704c9;backdrop-filter:blur(5px)}
+.loot-profile-modal{width:min(480px,100%);padding:28px;border:1px solid #9b8256;border-radius:12px;background:#1b261e;box-shadow:0 25px 90px #000c;animation:loot-rise .25s ease both}
+.loot-profile-modal h2{display:flex;align-items:center;gap:9px;margin:0;font:700 22px Cinzel,serif}
+.loot-profile-modal p{color:#afbcaf;font-size:13px;line-height:1.5}
+.loot-profile-modal form{display:grid;gap:16px;margin-top:20px}
+.loot-profile-modal form button{justify-self:start}
+.loot-discord-identity{display:flex;flex-direction:column;gap:4px;margin-top:20px;padding:12px;border:1px solid #ffffff1b;border-radius:7px;background:#111a13}
+.loot-discord-identity span{color:#8ea38f;font-size:10px;font-weight:800;letter-spacing:.12em}
+.loot-discord-identity strong{font-size:14px}
+.loot-owner-controls{margin-top:24px;padding-top:20px;border-top:1px solid #ffffff25}
+.loot-owner-controls h3{margin:8px 0 0;font:700 17px Cinzel,serif}
+.loot-owner-controls button{margin-top:5px}
+.loot-gate{max-width:560px;margin:70px auto;padding:40px}
+.loot-gate svg{color:#d6bb80}
+.loot-gate h1{font:700 32px Cinzel,serif}
+.loot-gate p,.loot-muted{color:#a8b6a9;line-height:1.55}
+.loot-footer{display:flex;justify-content:space-between;gap:18px;padding:25px 4vw;border-top:1px solid #ffffff13;color:#829286;font-size:12px}
+.loot-demo-note{margin:22px 0 0;color:#8ea092;font-size:12px}
+@keyframes loot-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes loot-toast-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:940px){.loot-workspace{grid-template-columns:1fr}.loot-secondary-column{grid-template-columns:repeat(2,minmax(0,1fr))}.loot-dev-card,.loot-admin-card{grid-column:1/-1}}
+@media(max-width:640px){.loot-header{flex-wrap:wrap;gap:12px}.loot-header nav{order:3;width:100%;margin:0}.loot-main{width:92vw;padding-top:26px}.loot-topline{font-size:10px}.loot-event-hero{padding:28px;min-height:220px}.loot-hero-side{display:none}.loot-secondary-column{grid-template-columns:1fr}.loot-dev-card,.loot-admin-card{grid-column:auto}.loot-profile-card form{display:grid}.loot-profile-callout{flex-wrap:wrap}.loot-profile-callout>div{flex-basis:75%}.loot-item{flex-wrap:wrap}.loot-item-info{flex-basis:calc(100% - 58px)}.loot-contenders{margin-left:0}.loot-footer{flex-direction:column}.loot-toast{top:10px;right:5vw}}
+@media(prefers-reduced-motion:reduce){.loot-app button,.loot-card,.loot-event-hero,.loot-toast{animation:none;transition:none}}

@@ -1,0 +1,396 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { CalendarDays, Check, Download, History, LockKeyhole, LogIn, LogOut, Package, Plus, Search, Shield, Shuffle, Sparkles, Trash2, UserRound, Users } from "lucide-react";
+import type { User } from "@supabase/supabase-js";
+import { configured, supabase } from "./supabase";
+import LootDemo from "./LootDemo";
+import "./loot.css";
+
+type Role = "member" | "officer" | "developer";
+type Member = { user_id: string; display_name: string; role: Role };
+type Profile = { user_id: string; character_name: string; class_name: string };
+type Request = { user_id: string; display_name: string };
+type RaidEvent = { id: string; title: string; instance_name: string; content_type: "raid" | "dungeon"; starts_at: string; reserve_limit: number; status: "upcoming" | "open" | "closed" };
+type Item = { id: string; name: string; boss_name: string; wow_item_id: number | null; icon_url: string | null; source: "manual" | "blizzard" | "everloot" };
+type CatalogItem = Pick<Item, "name" | "boss_name" | "wow_item_id" | "icon_url" | "source">;
+type Reservation = { id: string; item_id: string; user_id: string; character_name: string; created_at: string; fulfilled_at: string | null; awarded_by: string | null };
+type Priority = { user_id: string; position: number };
+type Suggestion = { id: number; name: string };
+const classes = ["Druid", "Hunter", "Mage", "Paladin", "Priest", "Rogue", "Shaman", "Warlock", "Warrior"];
+const discordName = (user: User) => String(user.user_metadata?.full_name || user.user_metadata?.name || user.user_metadata?.user_name || "Discord member").slice(0, 80);
+const eventDate = (value: string) => new Date(value).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+export default function LootApp() {
+  if ((import.meta.env.DEV || import.meta.env.MODE === "preview") && new URLSearchParams(location.search).has("demo")) return <LootDemo />;
+  return <LiveLootApp />;
+}
+
+function LiveLootApp() {
+  const [user, setUser] = useState<User | null>(null);
+  const [member, setMember] = useState<Member | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [requests, setRequests] = useState<Request[]>([]);
+  const [events, setEvents] = useState<RaidEvent[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [items, setItems] = useState<Item[]>([]);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [priority, setPriority] = useState<Priority[]>([]);
+  const [priorityInitialized, setPriorityInitialized] = useState(false);
+  const [owner, setOwner] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState("");
+  const [search, setSearch] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [profileClass, setProfileClass] = useState("");
+  const [title, setTitle] = useState("");
+  const [instance, setInstance] = useState("");
+  const [instanceSuggestions, setInstanceSuggestions] = useState<Suggestion[]>([]);
+  const [contentType, setContentType] = useState<"raid" | "dungeon">("raid");
+  const [date, setDate] = useState("");
+  const [limit, setLimit] = useState(2);
+  const [itemName, setItemName] = useState("");
+  const [itemBoss, setItemBoss] = useState("");
+  const [itemId, setItemId] = useState("");
+  const [verifiedId, setVerifiedId] = useState<number | null>(null);
+  const [iconUrl, setIconUrl] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [searchHint, setSearchHint] = useState("");
+  const [catalogStatus, setCatalogStatus] = useState("");
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  const officer = member?.role === "officer" || member?.role === "developer";
+  const developer = member?.role === "developer";
+  const profile = profiles.find((value) => value.user_id === user?.id);
+  const active = events.find((value) => value.status === "open");
+  const selected = events.find((value) => value.id === selectedId);
+  const upcoming = events.filter((value) => value.status === "upcoming");
+  const past = events.filter((value) => value.status === "closed");
+  const mine = reservations.filter((value) => value.user_id === user?.id);
+
+  const load = useCallback(async (currentUser: User | null) => {
+    if (!supabase || !currentUser) { setMember(null); setOwner(false); setLoading(false); return; }
+    const [self, roster, people, access, raids, prioritySetup, ownerCheck] = await Promise.all([
+      supabase.from("loot_members").select("*").eq("user_id", currentUser.id).maybeSingle(),
+      supabase.from("loot_members").select("*").order("display_name"),
+      supabase.from("loot_profiles").select("*"),
+      supabase.from("loot_access_requests").select("*"),
+      supabase.from("loot_raids").select("*").order("starts_at", { ascending: false }),
+      supabase.from("loot_priority_settings").select("initial_shuffle_at").eq("id", true).maybeSingle(),
+      supabase.rpc("is_loot_owner"),
+    ]);
+    const error = self.error || roster.error || people.error || access.error || raids.error || prioritySetup.error || ownerCheck.error;
+    if (error) setToast(error.message);
+    setMember(self.data as Member | null);
+    setMembers((roster.data || []) as Member[]);
+    const nextProfiles = (people.data || []) as Profile[];
+    setProfiles(nextProfiles);
+    const own = nextProfiles.find((value) => value.user_id === currentUser.id);
+    setProfileName(own?.character_name || ""); setProfileClass(own?.class_name || "");
+    setRequests((access.data || []) as Request[]);
+    const nextEvents = (raids.data || []) as RaidEvent[];
+    setEvents(nextEvents);
+    setPriorityInitialized(Boolean(prioritySetup.data?.initial_shuffle_at));
+    setOwner(Boolean(ownerCheck.data));
+    setSelectedId((previous) => nextEvents.some((value) => value.id === previous) ? previous : nextEvents.find((value) => value.status === "open")?.id || nextEvents.find((value) => value.status === "upcoming")?.id || nextEvents[0]?.id || "");
+    setLoading(false);
+  }, []);
+  const loadEvent = useCallback(async (id: string) => {
+    if (!supabase || !id) { setItems([]); setReservations([]); setPriority([]); return; }
+    const [loot, reserves, order] = await Promise.all([
+      supabase.from("loot_items").select("*").eq("raid_id", id).order("boss_name").order("name"),
+      supabase.from("loot_reservations").select("*").eq("raid_id", id).order("created_at"),
+      supabase.from("loot_priority").select("*").order("position"),
+    ]);
+    const error = loot.error || reserves.error || order.error;
+    if (error) setToast(error.message);
+    setItems((loot.data || []) as Item[]);
+    setReservations((reserves.data || []) as Reservation[]);
+    setPriority((order.data || []) as Priority[]);
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) { setLoading(false); return; }
+    const client = supabase;
+    client.auth.getUser().then(({ data }) => setUser(data.user));
+    const { data } = client.auth.onAuthStateChange((_event, session) => setUser(session?.user || null));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  useEffect(() => { void load(user); }, [user, load]);
+  useEffect(() => { void loadEvent(selectedId); }, [selectedId, loadEvent]);
+  useEffect(() => { setCatalogStatus(""); }, [selectedId]);
+  useEffect(() => {
+    if (!supabase || !user) return;
+    const client = supabase;
+    const channel = client.channel("loot-events-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "loot_raids" }, () => { void load(user); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "loot_items" }, () => { void loadEvent(selectedId); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "loot_reservations" }, () => { void loadEvent(selectedId); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "loot_priority" }, () => { void loadEvent(selectedId); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "loot_priority_settings" }, () => { void load(user); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "loot_members" }, () => { void load(user); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "loot_profiles" }, () => { void load(user); }).subscribe();
+    return () => { void client.removeChannel(channel); };
+  }, [user, selectedId, load, loadEvent]);
+  useEffect(() => { if (toast) { const timer = setTimeout(() => setToast(""), 4500); return () => clearTimeout(timer); } }, [toast]);
+  useEffect(() => {
+    if (!profileOpen) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setProfileOpen(false); };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [profileOpen]);
+  useEffect(() => {
+    if (!supabase || !developer || verifiedId !== null || itemName.trim().length < 3) { setSuggestions([]); setSearchHint(""); return; }
+    const client = supabase;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await client.auth.getSession();
+        if (controller.signal.aborted) return;
+        const response = await fetch(`/.netlify/functions/everloot-item?q=${encodeURIComponent(itemName.trim())}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ""}` }, signal: controller.signal });
+        if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("Use Netlify Dev for Everloot search");
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Everloot search failed");
+        if (!controller.signal.aborted) { setSuggestions(Array.isArray(body.results) ? body.results : []); setSearchHint(body.results?.length ? "" : "No Everloot match yet. You can add a verified item manually."); }
+      } catch (error) { if (!controller.signal.aborted) setSearchHint((error as Error).message); }
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [developer, itemName, verifiedId]);
+  useEffect(() => {
+    if (!supabase || !officer || instance.trim().length < 3) { setInstanceSuggestions([]); return; }
+    const client = supabase;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await client.auth.getSession();
+        if (controller.signal.aborted) return;
+        const response = await fetch(`/.netlify/functions/everloot-item?kind=instance&q=${encodeURIComponent(instance.trim())}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ""}` }, signal: controller.signal });
+        if (!response.ok) return;
+        const body = await response.json();
+        if (!controller.signal.aborted) setInstanceSuggestions(Array.isArray(body.results) ? body.results : []);
+      } catch { /* Officers can still enter an instance when Everloot is unavailable. */ }
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [officer, instance]);
+
+  const groups = useMemo(() => {
+    const result = new Map<string, Item[]>();
+    items.filter((item) => `${item.name} ${item.boss_name}`.toLowerCase().includes(search.toLowerCase())).forEach((item) => {
+      const boss = item.boss_name || "Other drops";
+      result.set(boss, [...(result.get(boss) || []), item]);
+    });
+    return [...result.entries()];
+  }, [items, search]);
+
+  async function signIn() {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "discord", options: { redirectTo: `${location.origin}/loot/` } });
+    if (error) setToast(error.message);
+  }
+  async function requestAccess() {
+    if (!supabase || !user) return;
+    const { error } = await supabase.from("loot_access_requests").insert({ user_id: user.id, display_name: discordName(user) });
+    setToast(error?.code === "23505" ? "Request already pending" : error?.message || "Access requested");
+  }
+  async function approve(request: Request) {
+    if (!supabase || !user) return;
+    const { error } = await supabase.from("loot_members").insert({ user_id: request.user_id, display_name: request.display_name, role: "member" });
+    if (error) { setToast(error.message); return; }
+    await supabase.from("loot_access_requests").delete().eq("user_id", request.user_id);
+    setToast(`${request.display_name} approved`); await load(user);
+  }
+  async function saveProfile(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !user || !member) return;
+    const { error } = await supabase.from("loot_profiles").upsert({ user_id: user.id, character_name: profileName.trim(), class_name: profileClass, updated_at: new Date().toISOString() });
+    setToast(error?.message || "Profile saved");
+    if (!error) { await load(user); setProfileOpen(false); }
+  }
+  async function createEvent(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !user || !officer || !date) return;
+    setBusy(true);
+    const { data, error } = await supabase.from("loot_raids").insert({ title: title.trim(), instance_name: instance.trim(), content_type: contentType, starts_at: new Date(date).toISOString(), reserve_limit: limit, status: "upcoming", created_by: user.id }).select("id").single();
+    setBusy(false);
+    if (error) { setToast(error.message); return; }
+    setTitle(""); setInstance(""); setDate("");
+    await load(user); if (data) setSelectedId(data.id);
+    setToast("Event created. Open it when reservations should begin.");
+  }
+  async function changeStatus(event: RaidEvent, status: "open" | "closed") {
+    if (!supabase || !user || !officer) return;
+    if (!confirm(status === "open" ? `Open reservations for ${event.title}?` : `Close reservations for ${event.title}?`)) return;
+    if (status === "open" && active && active.id !== event.id) { setToast("Close the current event first"); return; }
+    const { error } = await supabase.from("loot_raids").update({ status }).eq("id", event.id);
+    setToast(error?.message || (status === "open" ? "Reservations are open" : "Event closed"));
+    if (!error) { await load(user); setSelectedId(event.id); }
+  }
+  async function reserve(item: Item) {
+    if (!supabase || !user || !selected || selected.status !== "open") return;
+    if (!profile) { setToast("Set your character and class in profile settings first"); setProfileOpen(true); return; }
+    setBusy(true);
+    const { error } = await supabase.from("loot_reservations").insert({ raid_id: selected.id, item_id: item.id, user_id: user.id, character_name: profile.character_name });
+    setBusy(false);
+    setToast(error?.message || `${item.name} reserved for ${profile.character_name}`);
+    if (!error) await loadEvent(selected.id);
+  }
+  async function cancelReserve(id: string) {
+    if (!supabase || !selected || selected.status !== "open") return;
+    const { error } = await supabase.from("loot_reservations").delete().eq("id", id);
+    setToast(error?.message || "Reservation removed");
+    if (!error) await loadEvent(selected.id);
+  }
+  async function shuffle() {
+    if (!supabase || !owner || priorityInitialized) return;
+    if (!confirm("Set the guild's starting priority order by randomizing it once? This cannot be repeated.")) return;
+    setBusy(true);
+    const { error } = await supabase.rpc("initialize_loot_priority");
+    setBusy(false);
+    setToast(error?.message || "Guild priority order initialized");
+    if (!error) { if (selected) await loadEvent(selected.id); if (user) await load(user); }
+  }
+  async function award(reservation: Reservation, item: Item) {
+    if (!supabase || !officer || !selected || selected.status !== "open" || reservation.fulfilled_at) return;
+    if (!confirm(`Award ${item.name} to ${reservation.character_name}, the highest eligible reserver? They will move to the end of the guild priority list.`)) return;
+    setBusy(true);
+    const { error } = await supabase.rpc("award_reserved_loot", { reserve_id: reservation.id });
+    setBusy(false);
+    setToast(error?.message || `${item.name} awarded to ${reservation.character_name}. Priority updated.`);
+    if (!error) await loadEvent(selected.id);
+  }
+  async function lookupId() {
+    if (!supabase || !developer) return;
+    const id = Number(itemId);
+    if (!Number.isInteger(id) || id <= 0) { setToast("Enter a valid item ID"); return; }
+    setBusy(true);
+    try {
+      const { data } = await supabase.auth.getSession();
+      const response = await fetch(`/.netlify/functions/everloot-item?id=${id}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ""}` } });
+      if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("Use Netlify Dev for item lookup");
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Everloot item lookup failed");
+      if (!body.name || body.id !== id) throw new Error("Everloot returned an invalid item");
+      setItemName(body.name); setVerifiedId(id); setIconUrl(body.icon_url || null); setSuggestions([]); setSearchHint(""); setToast(`${body.name} found`);
+    } catch (error) { setToast((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function selectSuggestion(suggestion: Suggestion) {
+    setItemName(suggestion.name); setItemId(String(suggestion.id)); setVerifiedId(suggestion.id);
+    setIconUrl(null); setSuggestions([]); setSearchHint("");
+    if (!supabase) return;
+    setBusy(true);
+    try {
+      const { data } = await supabase.auth.getSession();
+      const response = await fetch(`/.netlify/functions/everloot-item?id=${suggestion.id}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ""}` } });
+      if (!response.ok) return;
+      const body = await response.json();
+      if (body.id === suggestion.id) setIconUrl(body.icon_url || null);
+    } catch { /* The item can still be selected when media lookup fails. */ }
+    finally { setBusy(false); }
+  }
+  async function addItem(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !developer || !selected || selected.status === "closed") return;
+    const id = itemId.trim() ? Number(itemId) : null;
+    if (id !== null && (!Number.isInteger(id) || id <= 0)) { setToast("Item ID must be positive"); return; }
+    const { error } = await supabase.from("loot_items").insert({ raid_id: selected.id, name: itemName.trim(), boss_name: itemBoss.trim(), wow_item_id: id, icon_url: id !== null && id === verifiedId ? iconUrl : null, source: id !== null && id === verifiedId ? "everloot" : "manual" });
+    setToast(error?.message || `${itemName.trim()} added`);
+    if (!error) { setItemName(""); setItemBoss(""); setItemId(""); setVerifiedId(null); setIconUrl(null); await loadEvent(selected.id); }
+  }
+  async function syncCatalog() {
+    if (!supabase || !developer || !selected || selected.status === "closed" || busy) return;
+    setBusy(true);
+    setCatalogStatus("Checking Everloot's recorded boss drops…");
+    try {
+      const { data } = await supabase.auth.getSession();
+      const response = await fetch(`/.netlify/functions/everloot-catalog?instance=${encodeURIComponent(selected.instance_name)}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ""}` } });
+      if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("Use Netlify Dev for catalog sync");
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Everloot catalog lookup failed");
+      const incoming = (Array.isArray(body.items) ? body.items : []) as CatalogItem[];
+      if (!incoming.length) { setCatalogStatus(body.message || "No confirmed boss drops found yet. Missing means unknown."); return; }
+      const rows = incoming.filter((entry) => !items.some((existing) => existing.name === entry.name && existing.boss_name === entry.boss_name)).map((entry) => ({ ...entry, raid_id: selected.id }));
+      if (rows.length) {
+        const { error } = await supabase.from("loot_items").upsert(rows, { onConflict: "raid_id,name,boss_name", ignoreDuplicates: true });
+        if (error) throw error;
+      }
+      const message = `${rows.length} new observed drops imported from ${body.bosses} reported bosses. Everloot data as of ${body.dataAsOf ? new Date(body.dataAsOf).toLocaleString() : "unknown"}; missing drops remain unknown.`;
+      setCatalogStatus(message);
+      setToast(`${rows.length} new Everloot drops added`);
+      await loadEvent(selected.id);
+    } catch (error) { setCatalogStatus((error as Error).message); setToast((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function removeItem(item: Item) {
+    if (!supabase || !developer || !selected || selected.status === "closed") return;
+    if (reservations.some((entry) => entry.item_id === item.id)) { setToast("Cancel existing reservations first"); return; }
+    if (!confirm(`Remove ${item.name} from ${selected.title}?`)) return;
+    const { error } = await supabase.from("loot_items").delete().eq("id", item.id);
+    setToast(error?.message || `${item.name} removed`);
+    if (!error) await loadEvent(selected.id);
+  }
+  function exportCsv() {
+    if (!selected) return;
+    const cell = (value: string) => `"${(`${/^[=+@\-\t\r]/.test(value) ? "'" : ""}${value}`).replace(/"/g, '""')}"`;
+    const rows = [["Priority", "Character", "Class", "Discord", "Item", "Boss", "Reserved at", "Awarded at"]];
+    for (const entry of reservations) {
+      const item = items.find((value) => value.id === entry.item_id);
+      const account = members.find((value) => value.user_id === entry.user_id);
+      const character = profiles.find((value) => value.user_id === entry.user_id);
+      rows.push([String((priority.findIndex((value) => value.user_id === entry.user_id) + 1) || ""), entry.character_name, character?.class_name || "", account?.display_name || "", item?.name || "", item?.boss_name || "", entry.created_at, entry.fulfilled_at || ""]);
+    }
+    const url = URL.createObjectURL(new Blob(["\uFEFF", rows.map((row) => row.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${selected.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "event"}-reserves.csv`; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); setToast("CSV downloaded");
+  }
+
+  return <div className="loot-app">
+    <header className="loot-header"><a className="loot-brand" href="/"><img src="/paddington-bear-logo.png" alt="" /><span>plx <small>guild loot</small></span></a><nav><a href="/">roster</a><a className="active" href="/loot/">loot events</a></nav>{user && member && <button className="loot-subtle loot-profile-button" onClick={() => setProfileOpen(true)}><UserRound size={16} /> My menu · {profile?.character_name || "Set character"}</button>}{user ? <button className="loot-subtle" onClick={() => supabase?.auth.signOut()}><LogOut size={16} /> Sign out</button> : <button className="loot-subtle" onClick={signIn}><LogIn size={16} /> Sign in</button>}</header>
+    {toast && <div className="loot-toast" role="status"><Check size={18} /><span>{toast}</span><button onClick={() => setToast("")} aria-label="Dismiss notification">×</button></div>}
+    <main className="loot-main">
+      {!configured && <div className="loot-card">Supabase is not configured. Add site environment variables for the live app.</div>}
+      {loading ? <div className="loot-card">Loading loot events…</div> : !user ? <div className="loot-gate"><Shield size={32} /><h1>Your guild's loot nights</h1><p>Sign in with Discord to see the open event and make your reservations.</p><button className="loot-primary" onClick={signIn}><LogIn size={17} /> Sign in with Discord</button></div> : !member ? <div className="loot-gate"><Users size={32} /><h1>Guild access</h1><p>Signed in as {discordName(user)}. An officer needs to approve your account.</p><button className="loot-primary" onClick={requestAccess}>Request access</button><p className="loot-muted">Account ID for first developer setup: <code>{user.id}</code></p></div> : <>
+        <div className="loot-topline"><span>PLX LOOT RESERVATIONS</span><span><span className="loot-online-dot" /> {member.display_name} · {member.role}</span></div>
+        <section className={`loot-event-hero ${selected?.status === "open" ? "is-open" : ""}`}><div><span className="loot-eyebrow"><CalendarDays size={15} /> {selected?.status === "open" ? "RESERVATIONS OPEN" : selected?.status === "closed" ? "PAST EVENT" : "UPCOMING EVENT"}</span><h1>{selected?.title || "No loot event yet"}</h1><p>{selected ? `${selected.instance_name} · ${eventDate(selected.starts_at)}` : "An officer will create the next event."}</p><span className="loot-hero-note">{selected?.status === "open" ? `${selected.reserve_limit} reservations per character · choose from this event's loot below` : selected?.status === "closed" ? "Reservations are closed. Browse the history below." : "Reservations begin when an officer opens this event."}</span></div>{selected && <div className="loot-hero-side"><strong>{reservations.length}</strong><span>reservations made</span></div>}</section>
+        <div className="loot-event-switch"><div className="loot-event-tabs">{active && <button className={selectedId === active.id ? "selected" : ""} onClick={() => setSelectedId(active.id)}><Sparkles size={15} /> Open event</button>}{officer && upcoming.map((event) => <button key={event.id} className={selectedId === event.id ? "selected" : ""} onClick={() => setSelectedId(event.id)}>Upcoming · {event.title}</button>)}{past.length > 0 && <details className="loot-history"><summary><History size={15} /> History ({past.length})</summary><div>{past.map((event) => <button key={event.id} className={selectedId === event.id ? "selected" : ""} onClick={() => setSelectedId(event.id)}>{event.title}</button>)}</div></details>}</div>{officer && selected && <div className="loot-inline">{selected.status === "upcoming" && <button className="loot-primary" onClick={() => changeStatus(selected, "open")}>Open reservations</button>}{selected.status === "open" && <button className="loot-subtle" onClick={() => changeStatus(selected, "closed")}><LockKeyhole size={15} /> Close event</button>}<button className="loot-subtle" onClick={exportCsv}><Download size={15} /> CSV</button></div>}</div>
+        <div className="loot-workspace"><div className="loot-primary-column">
+          {!profile && <section className="loot-card loot-profile-callout"><UserRound size={23} /><div><h2>Set up your character</h2><p>Add your WoW character and class in profile settings before reserving.</p></div><button className="loot-primary" onClick={() => setProfileOpen(true)}>Open profile settings</button></section>}
+          {selected && <section className="loot-card loot-reserve-panel">
+            <div className="loot-section-title"><div><span className="loot-eyebrow">{selected.content_type} · {selected.instance_name}</span><h2>Available reservations</h2></div><span>{items.length} items</span></div>
+            <p className="loot-panel-copy">{selected.status === "open" ? `Choose up to ${selected.reserve_limit} items for ${profile?.character_name || "your character"}. Your choices are saved immediately.` : "This event is read only. Choose the open event to reserve loot."}</p>
+            <label className="loot-search"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search item or boss" /></label>
+            {groups.length ? groups.map(([boss, group]) => <div className="loot-boss" key={boss}><h3>{boss}</h3>
+              {group.map((item) => {
+                const priorityPosition = (userId: string) => {
+                  const index = priority.findIndex((entry) => entry.user_id === userId);
+                  return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+                };
+                const contenders = reservations.filter((value) => value.item_id === item.id)
+                  .sort((a, b) => Number(Boolean(a.fulfilled_at)) - Number(Boolean(b.fulfilled_at)) || priorityPosition(a.user_id) - priorityPosition(b.user_id));
+                const own = contenders.find((value) => value.user_id === user.id);
+                const winners = contenders.filter((value) => value.fulfilled_at);
+                const nextWinner = contenders.find((value) => !value.fulfilled_at);
+                return <div className="loot-item-block" key={item.id}><div className="loot-item">
+                  <div className="loot-item-art"><Package size={23} aria-hidden="true" />{item.icon_url && <img src={item.icon_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</div>
+                  <div className="loot-item-info"><b>{item.name}</b><small>{contenders.length ? `${contenders.length} ${contenders.length === 1 ? "person" : "people"} reserved` : "No reservations yet"}{winners.length ? ` · ${winners.map((value) => value.character_name).join(", ")} won` : ""}{item.source === "everloot" && item.wow_item_id ? <> · <a href={`https://everloot.app/database/items/${item.wow_item_id}`} target="_blank" rel="noreferrer">Everloot item record</a></> : ""}</small></div>
+                  {own ? own.fulfilled_at ? <span className="loot-won"><Check size={15} /> Won</span> : <button className="loot-reserved" disabled={selected.status !== "open"} onClick={() => cancelReserve(own.id)}><Check size={15} /> Reserved · remove</button> : <button className="loot-small" disabled={selected.status !== "open" || mine.length >= selected.reserve_limit || busy || !profile} onClick={() => reserve(item)}>Reserve</button>}
+                  {developer && selected.status !== "closed" && !contenders.length && <button className="loot-icon-button" onClick={() => removeItem(item)} aria-label={`Remove ${item.name}`}><Trash2 size={15} /></button>}
+                </div>{officer && contenders.length > 0 && <div className="loot-contenders">{contenders.map((entry) => <div key={entry.id}><span>{entry.character_name}{entry.fulfilled_at ? " · awarded" : ` · priority #${priorityPosition(entry.user_id) + 1}${entry.id === nextWinner?.id ? " · next eligible" : ""}`}</span>{selected.status === "open" && entry.id === nextWinner?.id && <button className="loot-subtle" disabled={busy || !priorityInitialized} title={!priorityInitialized ? "Set the starting priority order first" : undefined} onClick={() => award(entry, item)}>Award drop</button>}</div>)}</div>}</div>;
+              })}
+            </div>) : <div className="loot-empty">{search ? "No matching items." : "No items yet. The developer can add confirmed items."}</div>}
+          </section>}
+        </div><aside className="loot-secondary-column">
+          {selected && <section className="loot-card loot-my-card"><div className="loot-section-title"><h2>My reservations</h2><span>{mine.length} / {selected.reserve_limit}</span></div>{mine.length ? mine.map((entry) => {
+            const item = items.find((value) => value.id === entry.item_id);
+            return <div className="loot-my-row" key={entry.id}><div className="loot-my-art"><Package size={18} />{item?.icon_url && <img src={item.icon_url} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</div><span>{item?.name || "Item"}<small>{entry.fulfilled_at ? "Awarded" : "Reserved"}</small></span>{selected.status === "open" && !entry.fulfilled_at && <button onClick={() => cancelReserve(entry.id)} aria-label="Cancel reservation">×</button>}</div>;
+          }) : <p>No items chosen for this event.</p>}</section>}
+          {selected && <section className="loot-card loot-priority-card"><div className="loot-section-title"><h2><Shuffle size={18} /> Priority order</h2><span>{priority.length} people</span></div><p>Only people who reserved a dropped item are eligible. The highest eligible reserver wins and moves to the bottom. Everyone else keeps their place across events.</p>{priority.length ? priority.map((entry, index) => { const person = profiles.find((value) => value.user_id === entry.user_id); const account = members.find((value) => value.user_id === entry.user_id); return <div className="loot-priority-row" key={entry.user_id}><strong>{index + 1}</strong><div><b>{person?.character_name || account?.display_name || "Guild member"}</b><small>{person?.class_name || "Class not set"} · {account?.display_name || "Discord"}</small></div></div>; }) : <div className="loot-empty">This list fills as members are approved.</div>}</section>}
+          {officer && <section className="loot-card loot-admin-card"><h2>Officer controls</h2>{requests.length > 0 && <div className="loot-requests"><h3>Access requests</h3>{requests.map((request) => <div key={request.user_id}><span>{request.display_name}</span><button className="loot-small" onClick={() => approve(request)}><Check size={15} /> Approve</button></div>)}</div>}<details><summary>Create a raid or dungeon event</summary><form onSubmit={createEvent}><label>Event type<select value={contentType} onChange={(event) => setContentType(event.target.value as "raid" | "dungeon")}><option value="raid">Raid</option><option value="dungeon">Dungeon</option></select></label><label>Title<input required minLength={3} maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Friday raid" /></label><label>{contentType === "raid" ? "Raid" : "Dungeon"} instance<input required minLength={2} maxLength={100} list="loot-instances" value={instance} onChange={(event) => setInstance(event.target.value)} placeholder="Barrow Deeps" /><datalist id="loot-instances">{[...new Set([...instanceSuggestions.map((value) => value.name), ...events.filter((value) => value.content_type === contentType).map((value) => value.instance_name)])].map((name) => <option key={name} value={name} />)}</datalist></label><label>Date and time<input required type="datetime-local" value={date} onChange={(event) => setDate(event.target.value)} /></label><label>Reserves per member<input required type="number" min={1} max={10} value={limit} onChange={(event) => setLimit(Number(event.target.value))} /></label><button className="loot-primary" disabled={busy}><Plus size={15} /> Create event</button></form></details></section>}
+          {developer && selected && selected.status !== "closed" && <section className="loot-card loot-dev-card"><span className="loot-eyebrow">DEVELOPER ONLY</span><h2>Catalog maintenance</h2><p>Import boss drops confirmed by Everloot players for this event. Missing items remain unknown. You can add a verified item manually below.</p><button className="loot-subtle" type="button" disabled={busy} onClick={() => void syncCatalog()}>Sync observed boss drops</button>{catalogStatus && <p className="loot-panel-copy" role="status">{catalogStatus}</p>}<form onSubmit={addItem}><div className="loot-item-autocomplete"><label>Item name<input required minLength={2} maxLength={120} autoComplete="off" value={itemName} onChange={(event) => { setItemName(event.target.value); setItemId(""); setVerifiedId(null); setIconUrl(null); setSuggestions([]); }} placeholder="Search Everloot items" /></label>{suggestions.length > 0 && <div className="loot-suggestions" role="group" aria-label="Everloot item suggestions">{suggestions.map((suggestion) => <button key={suggestion.id} type="button" onClick={() => void selectSuggestion(suggestion)}>{suggestion.name}</button>)}</div>}{searchHint && <small>{searchHint}</small>}{verifiedId !== null && <small>Everloot item selected {iconUrl ? "· picture found" : "· no picture available yet"}</small>}</div><label>Boss<input maxLength={100} value={itemBoss} onChange={(event) => setItemBoss(event.target.value)} placeholder="Boss name" /></label><button className="loot-small" disabled={busy}><Plus size={15} /> Add to event</button><details><summary>Advanced: exact item ID</summary><div className="loot-inline"><input type="number" min={1} value={itemId} onChange={(event) => { setItemId(event.target.value); setVerifiedId(null); setIconUrl(null); }} placeholder="Item ID" /><button type="button" className="loot-subtle" disabled={busy || !itemId} onClick={lookupId}>Look up</button></div></details></form></section>}
+        </aside></div>
+      </>}
+    </main>
+    {profileOpen && member && <div className="loot-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setProfileOpen(false); }}><section className="loot-profile-modal" role="dialog" aria-modal="true" aria-labelledby="loot-profile-title"><div className="loot-section-title"><h2 id="loot-profile-title"><UserRound size={21} /> Profile settings</h2><button className="loot-icon-button" onClick={() => setProfileOpen(false)} aria-label="Close profile settings">×</button></div><p>Your Discord account identifies you in the guild. Your character and class appear on reservations and the priority list.</p><div className="loot-discord-identity"><span>DISCORD ACCOUNT</span><strong>{member.display_name}</strong></div><form onSubmit={saveProfile}><label>WoW character name<input required minLength={2} maxLength={40} autoFocus value={profileName} onChange={(event) => setProfileName(event.target.value)} placeholder="Your main character" /></label><label>Class<select required value={profileClass} onChange={(event) => setProfileClass(event.target.value)}><option value="">Choose class</option>{classes.map((name) => <option key={name} value={name}>{name}</option>)}</select></label><button className="loot-primary">Save profile</button></form>{owner && <div className="loot-owner-controls"><span className="loot-eyebrow">GUILD OWNER</span><h3>Starting priority</h3><p>{priorityInitialized ? "The starting order is set. Awards now move winners to the end." : "Randomize the guild list once before the first loot award."}</p>{!priorityInitialized && <button className="loot-subtle" disabled={busy || priority.length < 2} onClick={shuffle}><Shuffle size={15} /> Randomize starting order</button>}</div>}</section></div>}
+    <footer className="loot-footer"><span>plx guild loot · not affiliated with Blizzard Entertainment</span><span>Player-reported data from <a href="https://everloot.app" target="_blank" rel="noreferrer">Everloot</a>, CC BY-SA 4.0 · game art © Blizzard</span></footer>
+  </div>;
+}

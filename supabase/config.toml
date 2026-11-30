@@ -2,7 +2,7 @@ project_id = "kqzburihdwxizwtkbtmw"
 
 [auth]
 site_url = "https://plxisforpros.com"
-additional_redirect_urls = ["https://plxisforpros.com/**", "https://www.plxisforpros.com/**", "https://**--plx-guild.netlify.app/**", "http://localhost:5173/**"]
+additional_redirect_urls = ["https://plxisforpros.com/**", "https://www.plxisforpros.com/**", "https://**--plx-guild.netlify.app/**", "http://localhost:5173/**", "http://localhost:8888/**"]
 
 [auth.external.discord]
 enabled = true
