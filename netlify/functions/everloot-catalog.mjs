@@ -19,9 +19,10 @@ async function get(path) {
 async function pages(path, field, maxPages) {
   const rows = [];
   let offset = 0;
+  const limit = process.env.EVERLOOT_API_KEY ? 5000 : 500;
   for (let page = 0; page < maxPages; page++) {
     const separator = path.includes("?") ? "&" : "?";
-    const body = await get(`${path}${separator}offset=${offset}&limit=500`);
+    const body = await get(`${path}${separator}offset=${offset}&limit=${limit}`);
     if (body.unreachable || !Array.isArray(body[field])) throw new Error("Everloot data is unavailable; no items were imported.");
     rows.push(...body[field]);
     if (!body.next) return { rows, dataAsOf: body.dataAsOf || null };
@@ -32,20 +33,38 @@ async function pages(path, field, maxPages) {
 }
 
 export function confirmedBosses(records, instanceMapId) {
-  const reports = new Map();
+  const encounters = new Map();
   for (const row of records) {
-    if (row.kind !== "encounter" || row.instanceMapId !== instanceMapId || row.success !== true || !Array.isArray(row.npcIds) || row.npcIds.length !== 1 || typeof row.name !== "string") continue;
-    const name = row.name.trim();
-    if (!name || name.length > 100) continue;
-    for (const npcId of row.npcIds) {
-      if (!Number.isSafeInteger(npcId) || npcId <= 0) continue;
-      const key = `${npcId}:${name.toLocaleLowerCase("en-US")}`;
-      const entry = reports.get(key) || { npcId, name, installs: new Set() };
-      if (typeof row.installId === "string") entry.installs.add(row.installId);
-      reports.set(key, entry);
-    }
+    if (row.kind !== "encounter" || row.instanceMapId !== instanceMapId || !Number.isSafeInteger(row.encounterId) || row.encounterId <= 0 || typeof row.installId !== "string" || !row.installId || typeof row.name !== "string") continue;
+    const group = encounters.get(row.encounterId) || [];
+    group.push(row);
+    encounters.set(row.encounterId, group);
   }
-  return [...reports.values()].filter((entry) => entry.installs.size >= 3).map(({ npcId, name }) => ({ npcId, name }));
+  const bosses = [];
+  for (const [encounterId, rows] of encounters) {
+    if (new Set(rows.map((row) => row.installId)).size < 3) continue;
+    const names = new Map();
+    const npcIds = new Map();
+    for (const row of rows) {
+      const name = row.name.trim();
+      if (name.length >= 2 && name.length <= 100) {
+        const key = name.toLocaleLowerCase("en-US");
+        const named = names.get(key) || { name, installs: new Set() };
+        named.installs.add(row.installId);
+        names.set(key, named);
+      }
+      for (const npcId of Array.isArray(row.npcIds) ? row.npcIds : []) {
+        if (!Number.isSafeInteger(npcId) || npcId <= 0) continue;
+        const installs = npcIds.get(npcId) || new Set();
+        installs.add(row.installId);
+        npcIds.set(npcId, installs);
+      }
+    }
+    const name = [...names.values()].filter((value) => value.installs.size >= 3).sort((a, b) => b.installs.size - a.installs.size)[0]?.name;
+    const corroboratedIds = [...npcIds].filter(([, installs]) => installs.size >= 3).map(([id]) => id).sort((a, b) => a - b);
+    if (name) bosses.push({ encounterId, npcId: corroboratedIds[0] ?? null, npcIds: corroboratedIds, name });
+  }
+  return bosses.sort((a, b) => a.encounterId - b.encounterId);
 }
 
 export function confirmedDrops(edges, npcId) {
@@ -71,22 +90,36 @@ export async function handler(event) {
     const found = await get(`/api/tools/get_by_name?${new URLSearchParams({ name, kind: "instance" })}`);
     const matches = (Array.isArray(found.answer?.hits) ? found.answer.hits : []).filter((hit) => hit.kind === "instance" && hit.name?.toLocaleLowerCase("en-US") === name.toLocaleLowerCase("en-US"));
     if (matches.length !== 1) return json(404, { error: "Everloot could not identify one exact instance. Choose a suggested instance name." });
-    const instanceMapId = Number(matches[0].extId ?? matches[0].gameId);
+    const instanceMapId = Number(matches[0].gameId);
     if (!Number.isSafeInteger(instanceMapId) || instanceMapId <= 0) throw new Error("Everloot did not provide an instance map ID.");
     const encounters = await pages("/api/corpus/public?kinds=encounter", "records", 15);
+    const encounterRows = encounters.rows.filter((row) => row.kind === "encounter" && row.instanceMapId === instanceMapId);
     const reportedBosses = confirmedBosses(encounters.rows, instanceMapId);
     if (reportedBosses.length > 25) throw new Error("Too many boss sources for one sync. Contact the developer to review this instance.");
-    const bosses = [];
-    for (const boss of reportedBosses) {
-      const npc = await get(`/api/tools/get_by_name?${new URLSearchParams({ name: boss.name, kind: "npc" })}`);
-      if ((npc.answer?.hits || []).some((hit) => Number(hit.gameId ?? hit.extId) === boss.npcId)) bosses.push(boss);
+    const bosses = reportedBosses;
+    const diagnostics = { publicEncounterRows: encounterRows.length, corroboratedBosses: bosses.length, instanceMapId };
+    if (!bosses.length) return json(200, { items: [], bosses: [], diagnostics, instanceMapId, dataAsOf: encounters.dataAsOf,
+      message: encounterRows.length ? `${encounterRows.length} public encounter reports were found for this instance, but no boss name was corroborated by three installs yet.` : `No public encounter reports were found for instance map ${instanceMapId}. Everloot may still list bosses from game files, labelled unconfirmed.` });
+
+    const picturedBosses = [];
+    for (let start = 0; start < bosses.length; start += 8) {
+      const chunk = await Promise.all(bosses.slice(start, start + 8).map(async (boss) => {
+        if (boss.npcId === null) return { encounter_id: boss.encounterId, npc_id: null, name: boss.name, icon_url: null };
+        try {
+          const detail = await get(`/api/tooltip/npc/${boss.npcId}`);
+          return { encounter_id: boss.encounterId, npc_id: boss.npcId, name: boss.name,
+            icon_url: detail?.ok && detail.type === "npc" && detail.id === boss.npcId && typeof detail.icon === "string" && detail.icon.startsWith("https://") ? detail.icon : null };
+        } catch { return { encounter_id: boss.encounterId, npc_id: boss.npcId, name: boss.name, icon_url: null }; }
+      }));
+      picturedBosses.push(...chunk);
     }
-    if (!bosses.length) return json(200, { items: [], bosses: 0, instanceMapId, dataAsOf: encounters.dataAsOf, message: "No single-creature boss has enough matching encounter and NPC reports for this instance yet." });
 
     const candidates = [];
     for (const boss of bosses) {
-      const edges = await pages(`/api/edges?to_kind=npc&to_id=${boss.npcId}&rel=dropped_by&evidence=observed`, "edges", 2);
-      for (const itemId of confirmedDrops(edges.rows, boss.npcId)) candidates.push({ itemId, bossName: boss.name });
+      for (const npcId of boss.npcIds) {
+        const edges = await pages(`/api/edges?to_kind=npc&to_id=${npcId}&rel=dropped_by&evidence=observed`, "edges", 2);
+        for (const itemId of confirmedDrops(edges.rows, npcId)) candidates.push({ itemId, bossName: boss.name });
+      }
     }
     const uniqueItemIds = [...new Set(candidates.map((item) => item.itemId))];
     const tooltips = new Map();
@@ -104,7 +137,7 @@ export async function handler(event) {
       if (!detail) return [];
       return [{ name: detail.title.slice(0, 120), boss_name: bossName, wow_item_id: itemId, icon_url: typeof detail.icon === "string" && detail.icon.startsWith("https://") ? detail.icon : null, source: "everloot" }];
     });
-    return json(200, { items, bosses: bosses.length, instanceMapId, dataAsOf: encounters.dataAsOf, message: items.length ? null : "Bosses were reported, but no boss drops have three independent reports and an item name yet." });
+    return json(200, { items, bosses: picturedBosses, diagnostics, instanceMapId, dataAsOf: encounters.dataAsOf, message: items.length ? null : `${bosses.length} bosses were confirmed from ${encounterRows.length} public reports, but no boss drops have three independent reports and an item name yet.` });
   } catch (error) {
     return json(502, { error: error.message || "Everloot catalog lookup failed" });
   }
