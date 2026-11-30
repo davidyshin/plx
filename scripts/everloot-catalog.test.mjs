@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { confirmedBosses, confirmedDrops } from "../netlify/functions/everloot-catalog.mjs";
+import { confirmedBosses, confirmedDrops, instanceMapIdFromHit } from "../netlify/functions/everloot-catalog.mjs";
+
+test("an instance catalog hit uses extId as its Map.db map ID", () => {
+  assert.equal(instanceMapIdFromHit({ kind: "instance", extId: "329" }), 329);
+  assert.equal(instanceMapIdFromHit({ kind: "instance", extId: "36", gameId: undefined }), 36);
+  assert.equal(instanceMapIdFromHit({ kind: "instance", extId: "wrong" }), null);
+});
 
 test("a boss name is corroborated across kills and wipes even without an NPC id", () => {
   const rows = ["a", "b", "c"].map((installId, index) => ({

@@ -71,6 +71,13 @@ export function confirmedDrops(edges, npcId) {
   return [...new Set(edges.filter((edge) => edge.fromKind === "item" && edge.toKind === "npc" && edge.toId === npcId && edge.rel === "dropped_by" && edge.evidence === "observed" && Number(edge.installs) >= 3 && Number.isSafeInteger(edge.fromId) && edge.fromId > 0).map((edge) => edge.fromId))];
 }
 
+export function instanceMapIdFromHit(hit) {
+  // Everloot catalog instances have no gameId. Their extId is a Map.db map id.
+  if (hit?.kind !== "instance" || !/^[1-9]\d*$/.test(String(hit.extId ?? ""))) return null;
+  const mapId = Number(hit.extId);
+  return Number.isSafeInteger(mapId) ? mapId : null;
+}
+
 export async function handler(event) {
   if (event.httpMethod !== "GET") return json(405, { error: "Method not allowed" });
   const name = event.queryStringParameters?.instance?.trim() || "";
@@ -90,8 +97,8 @@ export async function handler(event) {
     const found = await get(`/api/tools/get_by_name?${new URLSearchParams({ name, kind: "instance" })}`);
     const matches = (Array.isArray(found.answer?.hits) ? found.answer.hits : []).filter((hit) => hit.kind === "instance" && hit.name?.toLocaleLowerCase("en-US") === name.toLocaleLowerCase("en-US"));
     if (matches.length !== 1) return json(404, { error: "Everloot could not identify one exact instance. Choose a suggested instance name." });
-    const instanceMapId = Number(matches[0].gameId);
-    if (!Number.isSafeInteger(instanceMapId) || instanceMapId <= 0) throw new Error("Everloot did not provide an instance map ID.");
+    const instanceMapId = instanceMapIdFromHit(matches[0]);
+    if (instanceMapId === null) throw new Error("Everloot did not provide an instance map ID.");
     const encounters = await pages("/api/corpus/public?kinds=encounter", "records", 15);
     const encounterRows = encounters.rows.filter((row) => row.kind === "encounter" && row.instanceMapId === instanceMapId);
     const reportedBosses = confirmedBosses(encounters.rows, instanceMapId);
