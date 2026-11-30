@@ -19,6 +19,7 @@ type EventBoss = CatalogBoss & { id: string; raid_id: string };
 type Reservation = { id: string; item_id: string; user_id: string; character_name: string; created_at: string; fulfilled_at: string | null; awarded_by: string | null };
 type Priority = { user_id: string; position: number };
 type Suggestion = { id: number; name: string };
+type CatalogInstance = { name: string; content_type: "raid" | "dungeon"; source: string };
 const itemIconCache = new Map<number, Promise<string | null>>();
 function ItemArt({ item, small = false }: { item: Item; small?: boolean }) {
   const holder = useRef<HTMLDivElement>(null);
@@ -49,28 +50,7 @@ function ItemArt({ item, small = false }: { item: Item; small?: boolean }) {
   }, [item.icon_url, item.wow_item_id]);
   return <div ref={holder} className={small ? "loot-my-art" : "loot-item-art"}><Package size={small ? 18 : 23} aria-hidden="true" />{icon && <img src={icon} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</div>;
 }
-const instanceSearchCache = new Map<string, { results: Suggestion[]; expires: number }>();
-function cachedEverlootInstances(query: string) {
-  const cached = instanceSearchCache.get(query.trim().toLocaleLowerCase("en-US"));
-  return cached && cached.expires > Date.now() ? cached.results : null;
-}
-async function searchEverlootInstances(query: string, signal: AbortSignal): Promise<Suggestion[]> {
-  const key = query.trim().toLocaleLowerCase("en-US");
-  const cached = cachedEverlootInstances(query);
-  if (cached) return cached;
-  if (!supabase) throw new Error("Supabase is not configured");
-  const { data } = await supabase.auth.getSession();
-  if (signal.aborted) return [];
-  const response = await fetch(`/.netlify/functions/everloot-item?kind=instance&q=${encodeURIComponent(query.trim())}`, {
-    headers: { Authorization: `Bearer ${data.session?.access_token || ""}` }, signal,
-  });
-  if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("Use Netlify Dev for instance search");
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || "Everloot instance search failed");
-  const results = Array.isArray(body.results) ? body.results as Suggestion[] : [];
-  instanceSearchCache.set(key, { results, expires: Date.now() + 10 * 60 * 1000 });
-  return results;
-}
+const catalogMatch = (catalog: CatalogInstance[], name: string) => catalog.find((entry) => entry.name.toLocaleLowerCase("en-US") === name.trim().toLocaleLowerCase("en-US"));
 const classes = ["Druid", "Hunter", "Mage", "Paladin", "Priest", "Rogue", "Shaman", "Warlock", "Warrior"];
 const discordName = (user: User) => String(user.user_metadata?.full_name || user.user_metadata?.name || user.user_metadata?.user_name || "Discord member").slice(0, 80);
 const eventDate = (value: string) => new Date(value).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -86,15 +66,12 @@ function ClassIcon({ name, large = false }: { name: string; large?: boolean }) {
   </span>;
 }
 
-function EventEditor({ event, busy, hasAwards, onSave }: { event: RaidEvent; busy: boolean; hasAwards: boolean; onSave: (edits: EventEdits) => Promise<void> }) {
+function EventEditor({ event, catalog, busy, hasAwards, onSave }: { event: RaidEvent; catalog: CatalogInstance[]; busy: boolean; hasAwards: boolean; onSave: (edits: EventEdits) => Promise<void> }) {
   const [title, setTitle] = useState(event.title);
   const [instance, setInstance] = useState(event.instance_name);
   const [contentType, setContentType] = useState(event.content_type);
   const [date, setDate] = useState(localDateTime(event.starts_at));
   const [limit, setLimit] = useState(event.reserve_limit);
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [hint, setHint] = useState("");
-  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     setTitle(event.title);
@@ -103,22 +80,6 @@ function EventEditor({ event, busy, hasAwards, onSave }: { event: RaidEvent; bus
     setDate(localDateTime(event.starts_at));
     setLimit(event.reserve_limit);
   }, [event.title, event.instance_name, event.content_type, event.starts_at, event.reserve_limit]);
-
-  useEffect(() => {
-    if (!supabase || instance.trim().length < 3 || hasAwards) { setSuggestions([]); setHint(""); setSearching(false); return; }
-    const cached = cachedEverlootInstances(instance);
-    if (cached) { setSuggestions(cached); setHint(cached.length ? "Choose a suggested Everloot name." : "No Everloot match yet."); setSearching(false); return; }
-    const controller = new AbortController();
-    setSearching(true);
-    const timer = setTimeout(async () => {
-      try {
-        const results = await searchEverlootInstances(instance, controller.signal);
-        if (!controller.signal.aborted) { setSuggestions(results); setHint(results.length ? "Choose a suggested Everloot name." : "No Everloot match yet."); }
-      } catch { if (!controller.signal.aborted) { setSuggestions([]); setHint("Everloot suggestions unavailable."); } }
-      finally { if (!controller.signal.aborted) setSearching(false); }
-    }, 160);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [instance, hasAwards]);
 
   function submit(formEvent: FormEvent) {
     formEvent.preventDefault();
@@ -129,9 +90,9 @@ function EventEditor({ event, busy, hasAwards, onSave }: { event: RaidEvent; bus
   return <form onSubmit={submit}>
     <label>Title<input required minLength={3} maxLength={100} value={title} onChange={(value) => setTitle(value.target.value)} /></label>
     <label>Event type<select value={contentType} onChange={(value) => setContentType(value.target.value as RaidEvent["content_type"])} disabled={hasAwards}><option value="raid">Raid</option><option value="dungeon">Dungeon</option></select></label>
-    <label>Instance<span className="loot-input-wrap"><input required minLength={2} maxLength={100} list={`loot-edit-instances-${event.id}`} value={instance} onChange={(value) => setInstance(value.target.value)} aria-describedby={`loot-edit-hint-${event.id}`} disabled={hasAwards} />{searching && <LoaderCircle className="loot-spinner loot-input-spinner" aria-hidden="true" />}</span></label>
-    <datalist id={`loot-edit-instances-${event.id}`}>{[...new Set(suggestions.map((value) => value.name))].map((name) => <option key={name} value={name} />)}</datalist>
-    <p id={`loot-edit-hint-${event.id}`} className="loot-field-hint" role="status">{hasAwards ? "The instance is locked because loot was awarded." : hint || "Changing the instance clears this event's items and unawarded reservations."}</p>
+    <label>Instance<input required minLength={2} maxLength={100} list={`loot-edit-instances-${event.id}`} value={instance} onChange={(value) => setInstance(value.target.value)} aria-describedby={`loot-edit-hint-${event.id}`} disabled={hasAwards} /></label>
+    <datalist id={`loot-edit-instances-${event.id}`}>{catalog.filter((entry) => entry.content_type === contentType && (contentType === "raid" || entry.source === "dungeonjournal")).map((entry) => <option key={entry.name} value={entry.name} />)}</datalist>
+    <p id={`loot-edit-hint-${event.id}`} className="loot-field-hint" role="status">{hasAwards ? "The instance is locked because loot was awarded." : contentType === "dungeon" ? "Choose a Dungeon Journal dungeon. Changing the instance clears this event's items and unawarded reservations." : "Raid names are entered manually until raid data is imported. Changing the instance clears this event's items and unawarded reservations."}</p>
     <label>Date and time<input required type="datetime-local" value={date} onChange={(value) => setDate(value.target.value)} /></label>
     <label>Reserves per member<input required type="number" min={1} max={10} value={limit} onChange={(value) => setLimit(Number(value.target.value))} /></label>
     <button className="loot-primary" disabled={busy}>{busy ? <LoaderCircle className="loot-spinner" size={16} aria-hidden="true" /> : <Check size={15} />} Save event</button>
@@ -158,6 +119,7 @@ function LiveLootApp() {
   const [guildCheck, setGuildCheck] = useState<"idle" | "checking" | "verified" | "denied">("idle");
   const checkedDiscordToken = useRef("");
   const [events, setEvents] = useState<RaidEvent[]>([]);
+  const [catalogInstances, setCatalogInstances] = useState<CatalogInstance[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [bosses, setBosses] = useState<EventBoss[]>([]);
@@ -183,15 +145,9 @@ function LiveLootApp() {
   const [profileClass, setProfileClass] = useState("");
   const [title, setTitle] = useState("");
   const [instance, setInstance] = useState("");
-  const [instanceSuggestions, setInstanceSuggestions] = useState<Suggestion[]>([]);
-  const [instanceHint, setInstanceHint] = useState("");
-  const [instanceSearching, setInstanceSearching] = useState(false);
   const [syncInstance, setSyncInstance] = useState("");
-  const [syncSuggestions, setSyncSuggestions] = useState<Suggestion[]>([]);
-  const [syncHint, setSyncHint] = useState("");
-  const [syncSearching, setSyncSearching] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [contentType, setContentType] = useState<"raid" | "dungeon">("raid");
+  const [contentType, setContentType] = useState<"raid" | "dungeon">("dungeon");
   const [date, setDate] = useState("");
   const [limit, setLimit] = useState(2);
   const [itemName, setItemName] = useState("");
@@ -226,18 +182,19 @@ function LiveLootApp() {
 
   const load = useCallback(async (currentUser: User | null) => {
     const request = ++loadRequest.current;
-    if (!supabase || !currentUser) { setMember(null); setOwner(false); setMembers([]); setProfiles([]); setPriority([]); setLoading(false); return; }
-    const [self, roster, people, order, raids, prioritySetup, ownerCheck] = await Promise.all([
+    if (!supabase || !currentUser) { setMember(null); setOwner(false); setMembers([]); setProfiles([]); setPriority([]); setCatalogInstances([]); setLoading(false); return; }
+    const [self, roster, people, order, raids, catalog, prioritySetup, ownerCheck] = await Promise.all([
       supabase.from("loot_members").select("*").eq("user_id", currentUser.id).maybeSingle(),
       supabase.from("loot_members").select("*").order("display_name"),
       supabase.from("loot_profiles").select("*"),
       supabase.from("loot_priority").select("*").order("position"),
       supabase.from("loot_raids").select("*").order("starts_at", { ascending: false }),
+      supabase.from("loot_catalog_instances").select("name,content_type,source").order("name"),
       supabase.from("loot_priority_settings").select("initial_shuffle_at").eq("id", true).maybeSingle(),
       supabase.rpc("is_loot_owner"),
     ]);
     if (request !== loadRequest.current) return;
-    const error = self.error || roster.error || people.error || order.error || raids.error || prioritySetup.error || ownerCheck.error;
+    const error = self.error || roster.error || people.error || order.error || raids.error || catalog.error || prioritySetup.error || ownerCheck.error;
     if (error) setToast(error.message);
     setMember(self.data as Member | null);
     setMembers((roster.data || []) as Member[]);
@@ -254,6 +211,7 @@ function LiveLootApp() {
     }
     const nextEvents = (raids.data || []) as RaidEvent[];
     setEvents(nextEvents);
+    setCatalogInstances((catalog.data || []) as CatalogInstance[]);
     setPriorityInitialized(Boolean(prioritySetup.data?.initial_shuffle_at));
     setOwner(Boolean(ownerCheck.data));
     setSelectedId((previous) => nextEvents.some((value) => value.id === previous) ? previous : nextEvents.find((value) => value.status === "open")?.id || nextEvents.find((value) => value.status === "upcoming")?.id || nextEvents[0]?.id || "");
@@ -308,7 +266,7 @@ function LiveLootApp() {
   useEffect(() => { void load(user); }, [user, load]);
   useEffect(() => { void loadEvent(selectedId); }, [selectedId, loadEvent]);
   useEffect(() => { setCatalogStatus(""); }, [selectedId]);
-  useEffect(() => { setSyncInstance(selected?.instance_name || ""); setSyncSuggestions([]); setSyncHint(""); }, [selected?.id, selected?.instance_name]);
+  useEffect(() => { setSyncInstance(selected?.instance_name || ""); }, [selected?.id, selected?.instance_name]);
   useEffect(() => {
     if (!supabase || !user) return;
     const client = supabase;
@@ -357,37 +315,6 @@ function LiveLootApp() {
     }, 220);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [developer, itemName, verifiedId]);
-  useEffect(() => {
-    if (!supabase || !officer || page !== "create" || instance.trim().length < 3) { setInstanceSuggestions([]); setInstanceHint(""); setInstanceSearching(false); return; }
-    const cached = cachedEverlootInstances(instance);
-    if (cached) { setInstanceSuggestions(cached); setInstanceHint(cached.length ? "Choose a suggested Everloot name to make later sync easier." : "No Everloot match yet. You can still create the event."); setInstanceSearching(false); return; }
-    const controller = new AbortController();
-    setInstanceSearching(true);
-    const timer = setTimeout(async () => {
-      try {
-        const results = await searchEverlootInstances(instance, controller.signal);
-        if (!controller.signal.aborted) { setInstanceSuggestions(results); setInstanceHint(results.length ? "Choose a suggested Everloot name to make later sync easier." : "No Everloot match yet. You can still create the event."); }
-      } catch { if (!controller.signal.aborted) { setInstanceSuggestions([]); setInstanceHint("Everloot suggestions are unavailable. You can still create the event."); } }
-      finally { if (!controller.signal.aborted) setInstanceSearching(false); }
-    }, 160);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [officer, page, instance]);
-  useEffect(() => {
-    if (!supabase || !developer || !selected || syncInstance.trim().length < 3) { setSyncSuggestions([]); setSyncHint(""); setSyncSearching(false); return; }
-    const cached = cachedEverlootInstances(syncInstance);
-    if (cached) { setSyncSuggestions(cached); setSyncHint(cached.length ? "Choose an exact Everloot name from the suggestions." : "No Everloot instance match yet. Try another name."); setSyncSearching(false); return; }
-    const controller = new AbortController();
-    setSyncSearching(true);
-    const timer = setTimeout(async () => {
-      try {
-        const results = await searchEverlootInstances(syncInstance, controller.signal);
-        if (!controller.signal.aborted) { setSyncSuggestions(results); setSyncHint(results.length ? "Choose an exact Everloot name from the suggestions." : "No Everloot instance match yet. Try another name."); }
-      } catch (error) { if (!controller.signal.aborted) { setSyncSuggestions([]); setSyncHint((error as Error).message); } }
-      finally { if (!controller.signal.aborted) setSyncSearching(false); }
-    }, 160);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [developer, selected?.id, syncInstance]);
-
   const groups = useMemo(() => {
     const result = new Map<string, Item[]>();
     const term = search.trim().toLocaleLowerCase("en-US");
@@ -445,6 +372,8 @@ function LiveLootApp() {
   async function createEvent(event: FormEvent) {
     event.preventDefault();
     if (!supabase || !user || !officer || !date) return;
+    const knownInstance = catalogMatch(catalogInstances, instance);
+    if (knownInstance && knownInstance.content_type !== contentType) { setToast(`${knownInstance.name} is a ${knownInstance.content_type}. Select the correct event type.`); return; }
     setBusy(true);
     const { data, error } = await supabase.from("loot_raids").insert({ title: title.trim(), instance_name: instance.trim(), content_type: contentType, starts_at: new Date(date).toISOString(), reserve_limit: limit, status: "upcoming", created_by: user.id }).select("id").single();
     setBusy(false);
@@ -464,6 +393,8 @@ function LiveLootApp() {
   }
   async function editEvent(event: RaidEvent, edits: EventEdits) {
     if (!supabase || !user || !officer || busy) return;
+    const knownInstance = catalogMatch(catalogInstances, edits.instance_name);
+    if (knownInstance && knownInstance.content_type !== edits.content_type) { setToast(`${knownInstance.name} is a ${knownInstance.content_type}. Select the correct event type.`); return; }
     const changingInstance = event.instance_name.toLocaleLowerCase("en-US") !== edits.instance_name.toLocaleLowerCase("en-US") || event.content_type !== edits.content_type;
     setBusy(true);
     try {
@@ -659,6 +590,7 @@ function LiveLootApp() {
       setCatalogStatus(message);
       setToast(message);
       if (selected) await loadEvent(selected.id);
+      await load(user);
     } catch (error) { setCatalogStatus((error as Error).message); setToast((error as Error).message); }
     finally { setBusy(false); }
   }
@@ -700,9 +632,9 @@ function LiveLootApp() {
         <div className="loot-card loot-create-card"><form onSubmit={createEvent}>
           <label>Event type<select value={contentType} onChange={(event) => setContentType(event.target.value as "raid" | "dungeon")}><option value="raid">Raid</option><option value="dungeon">Dungeon</option></select></label>
           <label>Title<input required minLength={3} maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Friday raid" /></label>
-          <label>{contentType === "raid" ? "Raid" : "Dungeon"} instance<span className="loot-input-wrap"><input required minLength={2} maxLength={100} list="loot-instances" value={instance} onChange={(event) => setInstance(event.target.value)} aria-describedby="loot-instance-hint" placeholder="Search Everloot instances" />{instanceSearching && <LoaderCircle className="loot-spinner loot-input-spinner" aria-hidden="true" />}</span></label>
-          <datalist id="loot-instances">{[...new Set([...instanceSuggestions.map((value) => value.name), ...events.filter((value) => value.content_type === contentType).map((value) => value.instance_name)])].map((name) => <option key={name} value={name} />)}</datalist>
-          <p id="loot-instance-hint" className="loot-field-hint" role="status">{instanceHint || "Start typing to find an Everloot instance, or enter a name yourself."}</p>
+          <label>{contentType === "raid" ? "Raid" : "Dungeon"} instance<input required minLength={2} maxLength={100} list="loot-instances" value={instance} onChange={(event) => setInstance(event.target.value)} aria-describedby="loot-instance-hint" placeholder={contentType === "dungeon" ? "Search Dungeon Journal dungeons" : "Enter raid name"} /></label>
+          <datalist id="loot-instances">{[...new Set([...catalogInstances.filter((value) => value.content_type === contentType && (contentType === "raid" || value.source === "dungeonjournal")).map((value) => value.name), ...events.filter((value) => value.content_type === contentType).map((value) => value.instance_name)])].map((name) => <option key={name} value={name} />)}</datalist>
+          <p id="loot-instance-hint" className="loot-field-hint">{contentType === "dungeon" ? "Choose a dungeon from the imported Dungeon Journal catalog." : "Raid names can be entered manually until raid data is imported."}</p>
           <div className="loot-create-fields"><label>Date and time<input required type="datetime-local" value={date} onChange={(event) => setDate(event.target.value)} /></label><label>Reserves per member<input required type="number" min={1} max={10} value={limit} onChange={(event) => setLimit(Number(event.target.value))} /></label></div>
           <div className="loot-create-actions"><button className="loot-primary" disabled={busy}>{busy ? <LoaderCircle className="loot-spinner" size={16} aria-hidden="true" /> : <Plus size={16} />} Create event</button><button className="loot-subtle" type="button" onClick={() => navigate("events")}>Cancel</button></div>
         </form></div>
@@ -754,7 +686,7 @@ function LiveLootApp() {
           }) : <p>No items chosen for this event.</p>}</section>}
           {officer && <section className="loot-card loot-admin-card">
             <h2>Officer controls</h2>
-            {selected && <details><summary>Edit selected {selected.content_type}: {selected.title}</summary><EventEditor key={selected.id} event={selected} busy={busy} hasAwards={reservations.some((entry) => entry.fulfilled_at !== null)} onSave={(edits) => editEvent(selected, edits)} /></details>}
+            {selected && <details><summary>Edit selected {selected.content_type}: {selected.title}</summary><EventEditor key={selected.id} event={selected} catalog={catalogInstances} busy={busy} hasAwards={reservations.some((entry) => entry.fulfilled_at !== null)} onSave={(edits) => editEvent(selected, edits)} /></details>}
           </section>}
           {developer && selected && selected.status !== "closed" && <section className="loot-card loot-dev-card">
             <span className="loot-eyebrow">DEVELOPER ONLY</span>
@@ -765,11 +697,11 @@ function LiveLootApp() {
             </label>
             <p id="loot-journal-hint" className="loot-field-hint">Choose World of Warcraft/_forever_/Interface/AddOns/ForeverDungeonJournal/Data/Dungeons.lua after updating the addon.</p>
             <div className="loot-sync-controls">
-              <label>Everloot instance name
-                <span className="loot-input-wrap"><input list="loot-sync-instances" value={syncInstance} onChange={(event) => setSyncInstance(event.target.value)} minLength={2} maxLength={100} autoComplete="off" aria-describedby="loot-sync-hint" placeholder="Search Everloot instances" />{syncSearching && <LoaderCircle className="loot-spinner loot-input-spinner" aria-hidden="true" />}</span>
+              <label>Instance name
+                <input list="loot-sync-instances" value={syncInstance} onChange={(event) => setSyncInstance(event.target.value)} minLength={2} maxLength={100} autoComplete="off" aria-describedby="loot-sync-hint" placeholder="Choose a guild catalog instance" />
               </label>
-              <datalist id="loot-sync-instances">{[...new Set(syncSuggestions.map((value) => value.name))].map((name) => <option key={name} value={name} />)}</datalist>
-              <p id="loot-sync-hint" className="loot-field-hint" role="status">{syncHint || "This sync adds confirmed drops to the selected event."}</p>
+              <datalist id="loot-sync-instances">{catalogInstances.filter((value) => value.content_type === selected.content_type && (selected.content_type === "raid" || value.source === "dungeonjournal")).map((value) => <option key={value.name} value={value.name} />)}</datalist>
+              <p id="loot-sync-hint" className="loot-field-hint">Suggestions come from the guild catalog. This optional sync checks Everloot for reported drops using the entered name.</p>
               <button className="loot-subtle" type="button" disabled={busy || syncInstance.trim().length < 2} onClick={() => void syncCatalog()}>{syncing && <LoaderCircle className="loot-spinner" size={16} aria-hidden="true" />} Sync observed boss drops</button>
             </div>
             {catalogStatus && <p className="loot-panel-copy" role="status">{catalogStatus}</p>}
