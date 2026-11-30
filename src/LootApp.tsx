@@ -265,6 +265,28 @@ function LiveLootApp() {
     setToast(error?.message || (status === "open" ? "Reservations are open" : "Event closed"));
     if (!error) { await load(user); setSelectedId(event.id); }
   }
+  async function deleteEvent(event: RaidEvent) {
+    if (!supabase || !user || !owner || busy) return;
+    setBusy(true);
+    try {
+      const [itemCount, reserveCount, awardCount] = await Promise.all([
+        supabase.from("loot_items").select("id", { count: "exact", head: true }).eq("raid_id", event.id),
+        supabase.from("loot_reservations").select("id", { count: "exact", head: true }).eq("raid_id", event.id),
+        supabase.from("loot_reservations").select("id", { count: "exact", head: true }).eq("raid_id", event.id).not("fulfilled_at", "is", null),
+      ]);
+      const error = itemCount.error || reserveCount.error || awardCount.error;
+      if (error) throw error;
+      if (awardCount.count) { setToast("Events with awarded loot stay in history and cannot be deleted."); return; }
+      const message = `Permanently delete ${event.title} (${event.instance_name})? This removes ${itemCount.count || 0} items and ${reserveCount.count || 0} reservations. The guild priority order stays unchanged.`;
+      if (!confirm(message)) return;
+      const result = await supabase.rpc("delete_loot_event", { target_event_id: event.id });
+      if (result.error) throw result.error;
+      setToast(`${event.title} deleted`);
+      setSelectedId("");
+      await load(user);
+    } catch (error) { setToast((error as Error).message); }
+    finally { setBusy(false); }
+  }
   async function reserve(item: Item) {
     if (!supabase || !user || !selected || selected.status !== "open") return;
     if (!profile) { setToast("Set your character and class in profile settings first"); setProfileOpen(true); return; }
@@ -394,7 +416,7 @@ function LiveLootApp() {
       {loading ? <div className="loot-card">Loading loot events…</div> : !user ? <div className="loot-gate"><Shield size={32} /><h1>Your guild's loot nights</h1><p>Sign in with Discord to see the open event and make your reservations.</p><button className="loot-primary" onClick={signIn}><LogIn size={17} /> Sign in with Discord</button></div> : !member ? <div className="loot-gate"><Users size={32} /><h1>Guild access</h1><p>Signed in as {discordName(user)}. An officer needs to approve your account.</p><button className="loot-primary" onClick={requestAccess}>Request access</button><p className="loot-muted">Account ID for first developer setup: <code>{user.id}</code></p></div> : <>
         <div className="loot-topline"><span>PLX LOOT RESERVATIONS</span><span><span className="loot-online-dot" /> {member.display_name} · {member.role}</span></div>
         <section className={`loot-event-hero ${selected?.status === "open" ? "is-open" : ""}`}><div><span className="loot-eyebrow"><CalendarDays size={15} /> {selected?.status === "open" ? "RESERVATIONS OPEN" : selected?.status === "closed" ? "PAST EVENT" : "UPCOMING EVENT"}</span><h1>{selected?.title || "No loot event yet"}</h1><p>{selected ? `${selected.instance_name} · ${eventDate(selected.starts_at)}` : "An officer will create the next event."}</p><span className="loot-hero-note">{selected?.status === "open" ? `${selected.reserve_limit} reservations per character · choose from this event's loot below` : selected?.status === "closed" ? "Reservations are closed. Browse the history below." : "Reservations begin when an officer opens this event."}</span></div>{selected && <div className="loot-hero-side"><strong>{reservations.length}</strong><span>reservations made</span></div>}</section>
-        <div className="loot-event-switch"><div className="loot-event-tabs" aria-label="Choose an event">{active && <button aria-pressed={selectedId === active.id} className={selectedId === active.id ? "selected" : ""} onClick={() => setSelectedId(active.id)}><Sparkles size={15} /> Open event</button>}{officer && upcoming.map((event) => <button key={event.id} aria-pressed={selectedId === event.id} className={selectedId === event.id ? "selected" : ""} onClick={() => setSelectedId(event.id)}>Upcoming · {event.title}</button>)}{past.length > 0 && <details className="loot-history"><summary><History size={15} /> History ({past.length})</summary><div>{past.map((event) => <button key={event.id} aria-pressed={selectedId === event.id} className={selectedId === event.id ? "selected" : ""} onClick={() => setSelectedId(event.id)}>{event.title}</button>)}</div></details>}</div>{officer && selected && <div className="loot-inline">{selected.status === "upcoming" && <button className="loot-primary" onClick={() => changeStatus(selected, "open")}>Open reservations</button>}{selected.status === "open" && <button className="loot-subtle" onClick={() => changeStatus(selected, "closed")}><LockKeyhole size={15} /> Close event</button>}<button className="loot-subtle" onClick={exportCsv} aria-label={`Download reservations CSV for ${selected.title}`}><Download size={15} /> CSV</button></div>}</div>
+        <div className="loot-event-switch"><div className="loot-event-tabs" aria-label="Choose an event">{active && <button aria-pressed={selectedId === active.id} className={selectedId === active.id ? "selected" : ""} onClick={() => setSelectedId(active.id)}><Sparkles size={15} /> Open event</button>}{officer && upcoming.map((event) => <button key={event.id} aria-pressed={selectedId === event.id} className={selectedId === event.id ? "selected" : ""} onClick={() => setSelectedId(event.id)}>Upcoming · {event.title}</button>)}{past.length > 0 && <details className="loot-history"><summary><History size={15} /> History ({past.length})</summary><div>{past.map((event) => <button key={event.id} aria-pressed={selectedId === event.id} className={selectedId === event.id ? "selected" : ""} onClick={() => setSelectedId(event.id)}>{event.title}</button>)}</div></details>}</div>{officer && selected && <div className="loot-inline">{selected.status === "upcoming" && <button className="loot-primary" onClick={() => changeStatus(selected, "open")}>Open reservations</button>}{selected.status === "open" && <button className="loot-subtle" onClick={() => changeStatus(selected, "closed")}><LockKeyhole size={15} /> Close event</button>}<button className="loot-subtle" onClick={exportCsv} aria-label={`Download reservations CSV for ${selected.title}`}><Download size={15} /> CSV</button>{owner && <button className="loot-danger" disabled={busy} onClick={() => void deleteEvent(selected)} aria-label={`Delete ${selected.title}`}><Trash2 size={15} /> Delete event</button>}</div>}</div>
         <div className="loot-workspace"><div className="loot-primary-column">
           {!profile && <section className="loot-card loot-profile-callout"><UserRound size={23} /><div><h2>Set up your character</h2><p>Add your WoW character and class in profile settings before reserving.</p></div><button className="loot-primary" onClick={() => setProfileOpen(true)}>Open profile settings</button></section>}
           {selected && <section className="loot-card loot-reserve-panel">
