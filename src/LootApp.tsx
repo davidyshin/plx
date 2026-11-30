@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, CalendarDays, Check, Download, LoaderCircle, LockKeyhole, LogIn, LogOut, Package, Plus, Search, Shield, Shuffle, Trash2, UserRound, Users } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { configured, supabase } from "./supabase";
 import LootDemo from "./LootDemo";
+import { parseDungeonJournal } from "./dungeonJournal";
 import "./loot.css";
 
 type Role = "member" | "officer" | "developer";
@@ -10,13 +11,43 @@ type Member = { user_id: string; display_name: string; role: Role };
 type Profile = { user_id: string; character_name: string; class_name: string };
 type RaidEvent = { id: string; title: string; instance_name: string; content_type: "raid" | "dungeon"; starts_at: string; reserve_limit: number; status: "upcoming" | "open" | "closed" };
 type EventEdits = Pick<RaidEvent, "title" | "instance_name" | "content_type" | "starts_at" | "reserve_limit">;
-type Item = { id: string; name: string; boss_name: string; wow_item_id: number | null; icon_url: string | null; source: "manual" | "blizzard" | "everloot" };
+type Item = { id: string; name: string; boss_name: string; wow_item_id: number | null; icon_url: string | null; source: "manual" | "blizzard" | "everloot" | "dungeonjournal" };
 type CatalogItem = Pick<Item, "name" | "boss_name" | "wow_item_id" | "icon_url" | "source">;
 type CatalogBoss = { encounter_id: number; npc_id: number | null; name: string; icon_url: string | null };
 type EventBoss = CatalogBoss & { id: string; raid_id: string };
 type Reservation = { id: string; item_id: string; user_id: string; character_name: string; created_at: string; fulfilled_at: string | null; awarded_by: string | null };
 type Priority = { user_id: string; position: number };
 type Suggestion = { id: number; name: string };
+const itemIconCache = new Map<number, Promise<string | null>>();
+function ItemArt({ item, small = false }: { item: Item; small?: boolean }) {
+  const holder = useRef<HTMLDivElement>(null);
+  const [icon, setIcon] = useState(item.icon_url);
+  useEffect(() => {
+    if (item.icon_url) { setIcon(item.icon_url); return; }
+    if (!item.wow_item_id) return;
+    let active = true;
+    const load = () => {
+      const id = item.wow_item_id!;
+      let pending = itemIconCache.get(id);
+      if (!pending) {
+        pending = fetch(`https://everloot.app/api/tooltip/item/${id}`)
+          .then((response) => response.ok ? response.json() : null)
+          .then((body) => body?.ok && body.id === id && typeof body.icon === "string" && body.icon.startsWith("https://") ? body.icon as string : null)
+          .catch(() => null);
+        itemIconCache.set(id, pending);
+      }
+      void pending.then((url) => { if (active) setIcon(url); });
+    };
+    if (!holder.current || !window.IntersectionObserver) load();
+    else {
+      const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); load(); } }, { rootMargin: "200px" });
+      observer.observe(holder.current);
+      return () => { active = false; observer.disconnect(); };
+    }
+    return () => { active = false; };
+  }, [item.icon_url, item.wow_item_id]);
+  return <div ref={holder} className={small ? "loot-my-art" : "loot-item-art"}><Package size={small ? 18 : 23} aria-hidden="true" />{icon && <img src={icon} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</div>;
+}
 const instanceSearchCache = new Map<string, { results: Suggestion[]; expires: number }>();
 function cachedEverlootInstances(query: string) {
   const cached = instanceSearchCache.get(query.trim().toLocaleLowerCase("en-US"));
@@ -594,6 +625,42 @@ function LiveLootApp() {
     } catch (error) { setCatalogStatus((error as Error).message); setToast((error as Error).message); }
     finally { setBusy(false); setSyncing(false); }
   }
+  async function importDungeonJournal(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !supabase || !developer || busy) return;
+    setBusy(true);
+    setCatalogStatus("Reading Dungeon Journal…");
+    try {
+      if (file.name !== "Dungeons.lua" || file.size > 4_000_000) throw new Error("Choose ForeverDungeonJournal/Data/Dungeons.lua");
+      const parsed = parseDungeonJournal(await file.text());
+      const totalItems = parsed.reduce((sum, instance) => sum + instance.bosses.reduce((count, boss) => count + boss.items.length, 0), 0);
+      if (!confirm(`Import ${parsed.length} dungeons and ${totalItems} item entries from Dungeon Journal? This updates the shared guild catalog and active dungeon events.`)) return;
+      setCatalogStatus(`Saving ${parsed.length} dungeons to the guild catalog…`);
+      const { data, error } = await supabase.rpc("import_dungeon_journal", { payload: parsed });
+      if (error) throw error;
+      const result = data as { instances: number; bosses: number; items: number };
+      let pictures = 0;
+      try {
+        setCatalogStatus("Fetching boss pictures…");
+        const ids = [...new Set(parsed.flatMap((instance) => instance.bosses.map((boss) => boss.npc_id).filter((id): id is number => id !== null)))];
+        const { data: session } = await supabase.auth.getSession();
+        const response = await fetch("/.netlify/functions/everloot-art", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.session?.access_token || ""}` }, body: JSON.stringify({ ids }) });
+        if (response.ok) {
+          const art = await response.json() as { images: { npc_id: number; icon_url: string }[] };
+          if (art.images.length) {
+            const saved = await supabase.rpc("update_dungeon_journal_boss_art", { images: art.images });
+            if (!saved.error) pictures = art.images.length;
+          }
+        }
+      } catch { /* The catalog remains usable when the optional art service is unavailable. */ }
+      const message = `Dungeon Journal imported: ${result.instances} dungeons, ${result.bosses} bosses, ${result.items} item entries${pictures ? `, ${pictures} boss pictures` : ""}. Active events and future events use this catalog.`;
+      setCatalogStatus(message);
+      setToast(message);
+      if (selected) await loadEvent(selected.id);
+    } catch (error) { setCatalogStatus((error as Error).message); setToast((error as Error).message); }
+    finally { setBusy(false); }
+  }
   async function removeItem(item: Item) {
     if (!supabase || !developer || !selected || selected.status === "closed") return;
     if (reservations.some((entry) => entry.item_id === item.id)) { setToast("Cancel existing reservations first"); return; }
@@ -658,7 +725,7 @@ function LiveLootApp() {
             {items.some((item) => item.source === "everloot") && <p className="loot-panel-copy">Everloot drop reports may have fewer than three independent reporters. Check the linked item record for its evidence.</p>}
             {(items.length > 0 || bosses.length > 0) && <label className="loot-search"><Search size={18} aria-hidden="true" /><span className="loot-sr-only">Search items and bosses</span><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search item or boss" /></label>}
             {groups.length ? groups.map(([boss, group], index) => { const bossRecord = bosses.find((entry) => entry.name === boss); return <details className="loot-boss" key={boss} open={index === 0}><summary><span className="loot-boss-identity"><span className="loot-boss-art">{bossRecord?.icon_url ? <img src={bossRecord.icon_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <Shield size={22} aria-hidden="true" />}</span><span>{boss}</span></span><span>{group.length} {group.length === 1 ? "item" : "items"}</span></summary>
-              {!group.length && <div className="loot-boss-empty">Everloot has no named drop reports for this boss creature yet.</div>}
+              {!group.length && <div className="loot-boss-empty">No items are in the guild catalog for this boss yet.</div>}
               {group.map((item) => {
                 const priorityPosition = (userId: string) => {
                   const index = priority.findIndex((entry) => entry.user_id === userId);
@@ -670,19 +737,19 @@ function LiveLootApp() {
                 const winners = contenders.filter((value) => value.fulfilled_at);
                 const nextWinner = contenders.find((value) => !value.fulfilled_at);
                 return <div className="loot-item-block" key={item.id}><div className="loot-item">
-                  <div className="loot-item-art"><Package size={23} aria-hidden="true" />{item.icon_url && <img src={item.icon_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</div>
-                  <div className="loot-item-info"><b>{item.name}</b><small>{contenders.length ? `${contenders.length} ${contenders.length === 1 ? "person" : "people"} reserved` : "No reservations yet"}{winners.length ? ` · ${winners.map((value) => value.character_name).join(", ")} won` : ""}{item.source === "everloot" && item.wow_item_id ? <> · <a href={`https://everloot.app/database/items/${item.wow_item_id}`} target="_blank" rel="noreferrer">Everloot item record</a></> : ""}</small></div>
+                  <ItemArt item={item} />
+                  <div className="loot-item-info"><b>{item.name}</b><small>{contenders.length ? `${contenders.length} ${contenders.length === 1 ? "person" : "people"} reserved` : "No reservations yet"}{winners.length ? ` · ${winners.map((value) => value.character_name).join(", ")} won` : ""}{item.source === "everloot" && item.wow_item_id ? <> · <a href={`https://everloot.app/database/items/${item.wow_item_id}`} target="_blank" rel="noreferrer">Everloot item record</a></> : item.source === "dungeonjournal" ? " · Dungeon Journal" : ""}</small></div>
                   {own ? own.fulfilled_at ? <span className="loot-won"><Check size={15} /> Won</span> : <button className="loot-reserved" aria-label={`Cancel reservation for ${item.name}`} disabled={selected.status !== "open" || busy} onClick={() => cancelReserve(own.id)}>{pendingItemId === item.id ? <LoaderCircle className="loot-spinner" size={15} aria-hidden="true" /> : <Check size={15} />} Reserved · remove</button> : <button className="loot-small" aria-label={`Reserve ${item.name}`} disabled={selected.status !== "open" || mine.length >= selected.reserve_limit || busy || !profile} onClick={() => reserve(item)}>{pendingItemId === item.id && <LoaderCircle className="loot-spinner" size={15} aria-hidden="true" />} Reserve</button>}
                   {developer && selected.status !== "closed" && !contenders.length && <button className="loot-icon-button" onClick={() => removeItem(item)} aria-label={`Remove ${item.name}`}><Trash2 size={15} /></button>}
                 </div>{officer && contenders.length > 0 && <div className="loot-contenders">{contenders.map((entry) => <div key={entry.id}><span>{entry.character_name}{entry.fulfilled_at ? " · awarded" : ` · priority #${priorityPosition(entry.user_id) + 1}${entry.id === nextWinner?.id ? " · next eligible" : ""}`}</span>{selected.status === "open" && entry.id === nextWinner?.id && <button className="loot-subtle" disabled={busy || !priorityInitialized} title={!priorityInitialized ? "Set the starting priority order first" : undefined} onClick={() => award(entry, item)}>Award drop</button>}</div>)}</div>}</div>;
               })}
-            </details>; }) : <div className="loot-empty loot-empty-catalog">{search && (items.length || bosses.length) ? "No matching items or bosses." : <><strong>No confirmed loot is available for {selected.instance_name} yet.</strong><p>Everloot bosses and drops appear here after a developer sync. Missing data stays unknown.</p>{developer && selected.status !== "closed" && <button className="loot-subtle" disabled={busy} onClick={() => void syncCatalog()}>{syncing && <LoaderCircle className="loot-spinner" size={16} aria-hidden="true" />} Connect and sync Everloot</button>}{catalogStatus && developer && <p role="status">{catalogStatus}</p>}</>}</div>}
+            </details>; }) : <div className="loot-empty loot-empty-catalog">{search && (items.length || bosses.length) ? "No matching items or bosses." : <><strong>No loot is available for {selected.instance_name} yet.</strong><p>A developer can import the updated Dungeon Journal file or sync Everloot in Catalog maintenance.</p>{catalogStatus && developer && <p role="status">{catalogStatus}</p>}</>}</div>}
             </div>
           </details>}
         </div><aside className="loot-secondary-column">
           {selected && <section className="loot-card loot-my-card"><div className="loot-section-title"><h2>My reservations</h2><span>{mine.length} / {selected.reserve_limit}</span></div>{mine.length ? mine.map((entry) => {
             const item = items.find((value) => value.id === entry.item_id);
-            return <div className="loot-my-row" key={entry.id}><div className="loot-my-art"><Package size={18} aria-hidden="true" />{item?.icon_url && <img src={item.icon_url} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</div><span>{item?.name || "Item"}<small>{entry.fulfilled_at ? "Awarded" : "Reserved"}</small></span>{selected.status === "open" && !entry.fulfilled_at && <button disabled={busy} onClick={() => cancelReserve(entry.id)} aria-label={`Cancel reservation for ${item?.name || "item"}`}>{pendingItemId === item?.id ? <LoaderCircle className="loot-spinner" size={16} aria-hidden="true" /> : "×"}</button>}</div>;
+            return <div className="loot-my-row" key={entry.id}>{item ? <ItemArt item={item} small /> : <div className="loot-my-art"><Package size={18} aria-hidden="true" /></div>}<span>{item?.name || "Item"}<small>{entry.fulfilled_at ? "Awarded" : "Reserved"}</small></span>{selected.status === "open" && !entry.fulfilled_at && <button disabled={busy} onClick={() => cancelReserve(entry.id)} aria-label={`Cancel reservation for ${item?.name || "item"}`}>{pendingItemId === item?.id ? <LoaderCircle className="loot-spinner" size={16} aria-hidden="true" /> : "×"}</button>}</div>;
           }) : <p>No items chosen for this event.</p>}</section>}
           {officer && <section className="loot-card loot-admin-card">
             <h2>Officer controls</h2>
@@ -691,7 +758,11 @@ function LiveLootApp() {
           {developer && selected && selected.status !== "closed" && <section className="loot-card loot-dev-card">
             <span className="loot-eyebrow">DEVELOPER ONLY</span>
             <h2>Catalog maintenance</h2>
-            <p>Import boss drops confirmed by Everloot players. Missing items remain unknown.</p>
+            <p>Import your updated Dungeon Journal file or sync Everloot reports. The file import updates the shared guild catalog.</p>
+            <label>Dungeon Journal data file
+              <input type="file" accept=".lua" disabled={busy} onChange={(event) => void importDungeonJournal(event)} aria-describedby="loot-journal-hint" />
+            </label>
+            <p id="loot-journal-hint" className="loot-field-hint">Choose World of Warcraft/_forever_/Interface/AddOns/ForeverDungeonJournal/Data/Dungeons.lua after updating the addon.</p>
             <div className="loot-sync-controls">
               <label>Everloot instance name
                 <span className="loot-input-wrap"><input list="loot-sync-instances" value={syncInstance} onChange={(event) => setSyncInstance(event.target.value)} minLength={2} maxLength={100} autoComplete="off" aria-describedby="loot-sync-hint" placeholder="Search Everloot instances" />{syncSearching && <LoaderCircle className="loot-spinner loot-input-spinner" aria-hidden="true" />}</span>
@@ -712,6 +783,6 @@ function LiveLootApp() {
       </>}
     </main>
     {profileOpen && member && <div className="loot-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setProfileOpen(false); }}><section ref={profileDialog} className="loot-profile-modal" role="dialog" aria-modal="true" aria-labelledby="loot-profile-title"><div className="loot-section-title"><h2 id="loot-profile-title"><UserRound size={21} /> Profile settings</h2><button className="loot-icon-button" onClick={() => setProfileOpen(false)} aria-label="Close profile settings">×</button></div><p>Your Discord account identifies you in the guild. Your character and class appear on reservations and the priority list.</p><div className="loot-discord-identity"><span>DISCORD ACCOUNT</span><strong>{member.display_name}</strong></div><form onSubmit={saveProfile}><label>WoW character name<input required minLength={2} maxLength={40} autoFocus value={profileName} onChange={(event) => setProfileName(event.target.value)} placeholder="Your main character" /></label><fieldset className="loot-class-fieldset"><legend>Class</legend><div className="loot-class-grid">{classes.map((name) => <label key={name} className={`loot-class-choice${profileClass === name ? " is-selected" : ""}`}><input type="radio" name="loot-class" value={name} checked={profileClass === name} onChange={() => setProfileClass(name)} required /><ClassIcon name={name} large /><span>{name}</span></label>)}</div></fieldset><button className="loot-primary">Save profile</button></form></section></div>}
-    <footer className="loot-footer"><span>plx guild loot · not affiliated with Blizzard Entertainment</span><span>Player-reported data from <a href="https://everloot.app" target="_blank" rel="noreferrer">Everloot</a>, CC BY-SA 4.0 · class icons via <a href="https://raider.io" target="_blank" rel="noreferrer">Raider.IO</a> · game art © Blizzard</span></footer>
+    <footer className="loot-footer"><span>plx guild loot · not affiliated with Blizzard Entertainment</span><span>Dungeon data from <a href="https://www.curseforge.com/wow/addons/dungeonjournal" target="_blank" rel="noreferrer">Dungeon Journal by Exehn</a> · player reports from <a href="https://everloot.app" target="_blank" rel="noreferrer">Everloot</a>, CC BY-SA 4.0 · class icons via <a href="https://raider.io" target="_blank" rel="noreferrer">Raider.IO</a> · game art © Blizzard</span></footer>
   </div>;
 }

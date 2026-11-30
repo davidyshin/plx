@@ -218,6 +218,8 @@
 .loot-admin-card form,.loot-dev-card form{gap:16px}
 .loot-sync-controls{display:grid;gap:10px;margin:20px 0 24px;padding:16px;border:1px solid #ffffff27;border-radius:9px;background:#111a14}
 .loot-sync-controls button{justify-self:start}
+.loot-dev-card input[type=file]{display:block;width:100%;max-width:100%;min-height:48px;margin-top:8px;padding:9px;border:1px solid #687967;border-radius:8px;background:#101a13;color:#dce8d9;font:inherit}
+.loot-dev-card input[type=file]::file-selector-button{margin-right:12px;padding:7px 12px;border:1px solid #a88e5d;border-radius:6px;background:#2a3021;color:#f2e2bd;font:inherit;cursor:pointer}
 .loot-field-hint{margin:0!important;color:#b6c5b6!important;font-size:13px!important}
 .loot-dev-card .loot-inline input{max-width:none;min-width:0;flex:1}
 .loot-dev-card .loot-inline button{flex:none}

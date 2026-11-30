@@ -114,6 +114,11 @@ async function bossRenders(npcIds, iconUrl) {
   return new Map(npcIds.map((id) => [id, renderUrlForNpc(manifest, base, id)]));
 }
 
+export async function everlootBossArt(npcIds) {
+  const item = await get("/api/tooltip/item/6948");
+  return bossRenders(npcIds, item?.icon);
+}
+
 export function instanceMapIdFromHit(hit) {
   // Everloot catalog instances have no gameId. Their extId is a Map.db map id.
   if (hit?.kind !== "instance" || !/^[1-9]\d*$/.test(String(hit.extId ?? ""))) return null;
