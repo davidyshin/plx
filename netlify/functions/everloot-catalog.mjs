@@ -67,8 +67,39 @@ export function confirmedBosses(records, instanceMapId) {
   return bosses.sort((a, b) => a.encounterId - b.encounterId);
 }
 
-export function confirmedDrops(edges, npcId) {
-  return [...new Set(edges.filter((edge) => edge.fromKind === "item" && edge.toKind === "npc" && edge.toId === npcId && edge.rel === "dropped_by" && edge.evidence === "observed" && Number(edge.installs) >= 3 && Number.isSafeInteger(edge.fromId) && edge.fromId > 0).map((edge) => edge.fromId))];
+export function reportedDrops(rates, npcIds) {
+  const known = new Set(npcIds);
+  return rates.filter((rate) => known.has(rate.sourceNpcId) && Number.isSafeInteger(rate.itemId) && rate.itemId > 0 && Number(rate.reporters) >= 1 && Number(rate.drops) >= 1);
+}
+
+export function renderUrlForNpc(manifest, assetBase, npcId) {
+  if (manifest?.schema !== "everloot.game-renders/1") return null;
+  const display = manifest.npcs?.[String(npcId)];
+  const picture = manifest.creatureDisplays?.[String(display)];
+  if (!Number.isSafeInteger(display) || !/^renders\/[0-9a-f]{32}\.webp$/.test(picture || "")) return null;
+  const base = new URL(assetBase);
+  return `${base.origin}/${picture}`;
+}
+
+async function bossRenders(npcIds, iconUrl) {
+  if (!npcIds.length || typeof iconUrl !== "string") return new Map();
+  let base;
+  try {
+    const icon = new URL(iconUrl);
+    if (icon.hostname !== "assets.everloot.app" || !/\/icons\/[^/]+\.webp$/.test(icon.pathname)) return new Map();
+    base = `${icon.origin}${icon.pathname.slice(0, icon.pathname.lastIndexOf("/icons/"))}`;
+  } catch { return new Map(); }
+  const key = `${base}/renders.json`;
+  let manifest = cache.get(key)?.expires > Date.now() ? cache.get(key).value : null;
+  if (!manifest) {
+    try {
+      const response = await fetch(key, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+      if (!response.ok) return new Map();
+      manifest = await response.json();
+      cache.set(key, { value: manifest, expires: Date.now() + 60 * 60 * 1000 });
+    } catch { return new Map(); }
+  }
+  return new Map(npcIds.map((id) => [id, renderUrlForNpc(manifest, base, id)]));
 }
 
 export function instanceMapIdFromHit(hit) {
@@ -108,26 +139,9 @@ export async function handler(event) {
     if (!bosses.length) return json(200, { items: [], bosses: [], diagnostics, instanceMapId, dataAsOf: encounters.dataAsOf,
       message: encounterRows.length ? `${encounterRows.length} public encounter reports were found for this instance, but no boss name was corroborated by three installs yet.` : `No public encounter reports were found for instance map ${instanceMapId}. Everloot may still list bosses from game files, labelled unconfirmed.` });
 
-    const picturedBosses = [];
-    for (let start = 0; start < bosses.length; start += 8) {
-      const chunk = await Promise.all(bosses.slice(start, start + 8).map(async (boss) => {
-        if (boss.npcId === null) return { encounter_id: boss.encounterId, npc_id: null, name: boss.name, icon_url: null };
-        try {
-          const detail = await get(`/api/tooltip/npc/${boss.npcId}`);
-          return { encounter_id: boss.encounterId, npc_id: boss.npcId, name: boss.name,
-            icon_url: detail?.ok && detail.type === "npc" && detail.id === boss.npcId && typeof detail.icon === "string" && detail.icon.startsWith("https://") ? detail.icon : null };
-        } catch { return { encounter_id: boss.encounterId, npc_id: boss.npcId, name: boss.name, icon_url: null }; }
-      }));
-      picturedBosses.push(...chunk);
-    }
-
-    const candidates = [];
-    for (const boss of bosses) {
-      for (const npcId of boss.npcIds) {
-        const edges = await pages(`/api/edges?to_kind=npc&to_id=${npcId}&rel=dropped_by&evidence=observed`, "edges", 2);
-        for (const itemId of confirmedDrops(edges.rows, npcId)) candidates.push({ itemId, bossName: boss.name });
-      }
-    }
+    const npcIds = [...new Set(bosses.flatMap((boss) => boss.npcIds))];
+    const drops = npcIds.length ? await pages("/api/rollups/drops", "rates", 25) : { rows: [], dataAsOf: null };
+    const candidates = bosses.flatMap((boss) => reportedDrops(drops.rows, boss.npcIds).map((rate) => ({ itemId: rate.itemId, bossName: boss.name, reporters: rate.reporters })));
     const uniqueItemIds = [...new Set(candidates.map((item) => item.itemId))];
     const tooltips = new Map();
     for (let start = 0; start < uniqueItemIds.length; start += 8) {
@@ -139,12 +153,24 @@ export async function handler(event) {
         } catch { /* Keep the rest of the confirmed catalog if one tooltip is missing. */ }
       }));
     }
+    // Item icons point at Everloot's current asset build, whose renders.json maps NPCs to model art.
+    // The NPC tooltip itself has no model image.
+    let assetIcon = [...tooltips.values()].find((detail) => typeof detail.icon === "string")?.icon;
+    if (!assetIcon && npcIds.length) {
+      try { assetIcon = (await get("/api/tooltip/item/6948"))?.icon; } catch { /* Renders remain optional. */ }
+    }
+    const renders = await bossRenders(npcIds, assetIcon);
+    const picturedBosses = bosses.map((boss) => ({ encounter_id: boss.encounterId, npc_id: boss.npcId, name: boss.name,
+      icon_url: boss.npcIds.map((id) => renders.get(id)).find(Boolean) || null }));
     const items = candidates.flatMap(({ itemId, bossName }) => {
       const detail = tooltips.get(itemId);
       if (!detail) return [];
       return [{ name: detail.title.slice(0, 120), boss_name: bossName, wow_item_id: itemId, icon_url: typeof detail.icon === "string" && detail.icon.startsWith("https://") ? detail.icon : null, source: "everloot" }];
     });
-    return json(200, { items, bosses: picturedBosses, diagnostics, instanceMapId, dataAsOf: encounters.dataAsOf, message: items.length ? null : `${bosses.length} bosses were confirmed from ${encounterRows.length} public reports, but no boss drops have three independent reports and an item name yet.` });
+    diagnostics.reportedDropRows = candidates.length;
+    diagnostics.bossesWithNpc = bosses.filter((boss) => boss.npcIds.length).length;
+    return json(200, { items, bosses: picturedBosses, diagnostics, instanceMapId, dataAsOf: drops.dataAsOf || encounters.dataAsOf,
+      message: items.length ? null : npcIds.length ? "Everloot has not published named drop reports for these boss creatures yet." : "Everloot has boss encounters but has not tied their creatures to them yet; drops and model pictures are unavailable until that mapping is reported." });
   } catch (error) {
     return json(502, { error: error.message || "Everloot catalog lookup failed" });
   }
