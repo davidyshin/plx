@@ -31,9 +31,9 @@ function ItemArt({ item, small = false }: { item: Item; small?: boolean }) {
       const id = item.wow_item_id!;
       let pending = itemIconCache.get(id);
       if (!pending) {
-        pending = fetch(`https://everloot.app/api/tooltip/item/${id}`)
+        pending = fetch(`/.netlify/functions/item-icon?id=${id}`)
           .then((response) => response.ok ? response.json() : null)
-          .then((body) => body?.ok && body.id === id && typeof body.icon === "string" && body.icon.startsWith("https://") ? body.icon as string : null)
+          .then((body) => typeof body?.icon_url === "string" && body.icon_url.startsWith("https://") ? body.icon_url as string : null)
           .catch(() => null);
         itemIconCache.set(id, pending);
       }
