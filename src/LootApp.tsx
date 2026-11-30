@@ -4,6 +4,7 @@ import type { User } from "@supabase/supabase-js";
 import { configured, supabase } from "./supabase";
 import LootDemo from "./LootDemo";
 import { parseDungeonJournal } from "./dungeonJournal";
+import bossPortraits from "./bossPortraits.json";
 import "./loot.css";
 
 type Role = "member" | "officer" | "developer";
@@ -724,7 +725,7 @@ function LiveLootApp() {
             {items.length > 0 && <p className="loot-panel-copy">{selected.status === "open" ? `Choose up to ${selected.reserve_limit} items for ${profile?.character_name || "your character"}. Your choices are saved immediately.` : selected.status === "upcoming" ? "Reservations are not open yet. Browse the loot below." : "This event is closed. Browse its loot history below."}</p>}
             {items.some((item) => item.source === "everloot") && <p className="loot-panel-copy">Everloot drop reports may have fewer than three independent reporters. Check the linked item record for its evidence.</p>}
             {(items.length > 0 || bosses.length > 0) && <label className="loot-search"><Search size={18} aria-hidden="true" /><span className="loot-sr-only">Search items and bosses</span><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search item or boss" /></label>}
-            {groups.length ? groups.map(([boss, group], index) => { const bossRecord = bosses.find((entry) => entry.name === boss); return <details className="loot-boss" key={boss} open={index === 0}><summary><span className="loot-boss-identity"><span className="loot-boss-art">{bossRecord?.icon_url ? <img src={bossRecord.icon_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <Shield size={22} aria-hidden="true" />}</span><span>{boss}</span></span><span>{group.length} {group.length === 1 ? "item" : "items"}</span></summary>
+            {groups.length ? groups.map(([boss, group], index) => { const bossRecord = bosses.find((entry) => entry.name === boss); const portraitIndex = bossRecord?.npc_id ? (bossPortraits.portraits as Record<string, number>)[String(bossRecord.npc_id)] : undefined; const portraitStyle = portraitIndex === undefined ? undefined : { backgroundImage: "url(/loot/boss-portraits.png)", backgroundSize: `${bossPortraits.columns * 44}px ${bossPortraits.rows * 44}px`, backgroundPosition: `-${(portraitIndex % bossPortraits.columns) * 44}px -${Math.floor(portraitIndex / bossPortraits.columns) * 44}px` }; return <details className="loot-boss" key={boss} open={index === 0}><summary><span className="loot-boss-identity"><span className="loot-boss-art" style={portraitStyle}>{portraitIndex === undefined ? bossRecord?.icon_url ? <img src={bossRecord.icon_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <Shield size={22} aria-hidden="true" /> : null}</span><span>{boss}</span></span><span>{group.length} {group.length === 1 ? "item" : "items"}</span></summary>
               {!group.length && <div className="loot-boss-empty">No items are in the guild catalog for this boss yet.</div>}
               {group.map((item) => {
                 const priorityPosition = (userId: string) => {
