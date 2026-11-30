@@ -14,7 +14,14 @@ FDJ.DB["Stratholme: Living"] = { bosses = {{ name = "Balnazzar", npcID = 10813, 
 FDJ.DB["Stratholme: Undead"] = { bosses = {{ name = "Baron Rivendare", npcID = 10440, loot = {{13505, "Runeblade", "Sword", 4}} }} }`;
   const result = parseDungeonJournal(source);
   assert.equal(result.length, 4);
-  assert.deepEqual(result[0], { name: "Deadmines", content_type: "dungeon", bosses: [{ name: "Edwin VanCleef", npc_id: 639, is_rare: false, items: [{ wow_item_id: 5191, name: "Cruel Barb" }] }, { name: "Miner Johnson", npc_id: 3586, is_rare: true, items: [{ wow_item_id: 5444, name: "Miner's Cape" }] }] });
+  assert.equal(result[0].name, "Deadmines");
+  assert.deepEqual(result[0].bosses.map(({ name, sort_order, is_rare, is_trash }) => ({ name, sort_order, is_rare, is_trash })), [
+    { name: "Edwin VanCleef", sort_order: 1, is_rare: false, is_trash: false },
+    { name: "Miner Johnson", sort_order: 2, is_rare: true, is_trash: false },
+    { name: "Trash Drops", sort_order: 3, is_rare: false, is_trash: true },
+  ]);
+  assert.deepEqual(result[0].bosses[0].items, [{ wow_item_id: 5191, name: "Cruel Barb", details: { slot: "One-Hand", quality: 3 } }]);
+  assert.deepEqual(result[0].bosses[2].items, [{ wow_item_id: 1, name: "Trash Item", details: { slot: "Misc", quality: 2 } }]);
   assert.equal(result[3].name, "Stratholme");
   assert.equal(result[3].bosses.length, 2);
 });

@@ -1,5 +1,5 @@
-export type JournalItem = { name: string; wow_item_id: number };
-export type JournalBoss = { name: string; npc_id: number | null; is_rare: boolean; items: JournalItem[] };
+export type JournalItem = { name: string; wow_item_id: number; details: { slot: string; quality: number; note?: string } };
+export type JournalBoss = { name: string; npc_id: number | null; is_rare: boolean; is_trash: boolean; is_chest: boolean; sort_order: number; items: JournalItem[] };
 export type JournalInstance = { name: string; content_type: "dungeon"; bosses: JournalBoss[] };
 
 // Read only literal tables. Never execute the addon file as Lua or JavaScript.
@@ -49,17 +49,18 @@ function fieldTable(source: string, name: string): string | null {
 function bossRows(instance: string): JournalBoss[] {
   const table = fieldTable(instance, "bosses");
   if (!table) return [];
-  return childTables(table).flatMap((row) => {
+  return childTables(table).flatMap((row, index) => {
     const name = /\bname\s*=\s*"([^"\n]{2,100})"/.exec(row)?.[1];
-    if (!name || /\btrash\s*=\s*true\b/.test(row)) return [];
+    if (!name) return [];
     const id = Number(/\bnpcID\s*=\s*(\d+)/.exec(row)?.[1]);
     const loot = fieldTable(row, "loot");
     const items = loot ? childTables(loot).flatMap((entry) => {
-      const match = /^\{\s*(\d+)\s*,\s*"([^"\n]{2,120})"\s*,\s*"[^"\n]*"\s*,\s*(\d+)/.exec(entry);
-      if (!match || Number(match[3]) < 2) return [];
-      return [{ wow_item_id: Number(match[1]), name: match[2] }];
+      const match = /^\{\s*(\d+)\s*,\s*"([^"\n]{2,120})"\s*,\s*"([^"\n]*)"\s*,\s*(\d+)(?:\s*,\s*"([^"\n]*)")?/.exec(entry);
+      if (!match || Number(match[4]) < 2) return [];
+      const details = { slot: match[3], quality: Number(match[4]), ...(match[5] ? { note: match[5].slice(0, 300) } : {}) };
+      return [{ wow_item_id: Number(match[1]), name: match[2], details }];
     }) : [];
-    return [{ name, npc_id: Number.isSafeInteger(id) && id > 0 ? id : null, is_rare: /\brare\s*=\s*true\b/.test(row), items }];
+    return [{ name, npc_id: Number.isSafeInteger(id) && id > 0 ? id : null, is_rare: /\brare\s*=\s*true\b/.test(row), is_trash: /\btrash\s*=\s*true\b/.test(row), is_chest: /\b(?:lootChest|chestLabel)\s*=/.test(row), sort_order: index + 1, items }];
   });
 }
 
@@ -78,7 +79,7 @@ export function parseDungeonJournal(source: string): JournalInstance[] {
     }
   }
   const stratholme = found.filter((entry) => entry.name === "Stratholme: Living" || entry.name === "Stratholme: Undead");
-  if (stratholme.length === 2) found.push({ name: "Stratholme", content_type: "dungeon", bosses: stratholme.flatMap((entry) => entry.bosses) });
+  if (stratholme.length === 2) found.push({ name: "Stratholme", content_type: "dungeon", bosses: stratholme.flatMap((entry) => entry.bosses).map((boss, index) => ({ ...boss, sort_order: index + 1 })) });
   if (found.length < 2 || !found.some((entry) => entry.bosses.some((boss) => boss.items.length))) throw new Error("No Dungeon Journal boss loot found");
   return found;
 }

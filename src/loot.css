@@ -73,6 +73,8 @@
 .loot-item-block .loot-item{border-top:0}
 .loot-item-art,.loot-my-art{position:relative;display:grid;place-items:center;flex:none;width:46px;height:46px;overflow:hidden;border:1px solid #8a7755;border-radius:7px;background:#263427;color:#c5ad7e}
 .loot-item-art img,.loot-my-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.loot-item-art-link{display:block;flex:none;border-radius:7px}
+.loot-item-art-link:focus-visible,.loot-item-name:focus-visible{outline:2px solid #f0d590;outline-offset:3px}
 .loot-my-art{width:34px;height:34px;border-radius:5px}
 .loot-won{display:inline-flex;align-items:center;gap:6px;color:#b8dfb5;font-size:12px;font-weight:800}
 .loot-contenders{display:grid;gap:8px;margin:0 0 12px 58px}
@@ -89,6 +91,14 @@
 .loot-item-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .loot-item-info b{font-size:14px;overflow-wrap:anywhere}
 .loot-item-info small{color:#8ea092;font-size:12px}
+.loot-item-name{width:fit-content;max-width:100%;overflow-wrap:anywhere;font-weight:800;text-decoration:none}
+.loot-item-info .loot-item-name,.loot-my-row .loot-item-name{color:#e7d6a7;text-decoration:none}
+.loot-item-info .loot-quality-2,.loot-my-row .loot-quality-2{color:#52cf55}
+.loot-item-info .loot-quality-3,.loot-my-row .loot-quality-3{color:#84aaff}
+.loot-item-info .loot-quality-4,.loot-my-row .loot-quality-4{color:#c69aff}
+.loot-item-info .loot-quality-5,.loot-my-row .loot-quality-5{color:#ffae55}
+.loot-item-info .loot-item-name:hover,.loot-my-row .loot-item-name:hover{text-decoration:underline;text-underline-offset:3px}
+.loot-item-info .loot-item-details{color:#c1cbbd}
 .loot-icon-button{display:grid;place-items:center;width:34px;height:34px;border:0;background:transparent;color:#8ea092}
 .loot-icon-button:hover{color:#e0a4a4}
 .loot-empty{padding:18px;border:1px dashed #ffffff24;border-radius:7px;color:#92a294;font-size:13px}

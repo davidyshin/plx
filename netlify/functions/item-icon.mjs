@@ -9,11 +9,6 @@ export function iconFromWowheadXml(xml, itemId) {
 }
 
 async function fetchIcon(itemId) {
-  const everloot = await fetch(`https://everloot.app/api/tooltip/item/${itemId}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(6500) }).catch(() => null);
-  if (everloot?.ok) {
-    const detail = await everloot.json().catch(() => null);
-    if (detail?.ok && detail.id === itemId && typeof detail.icon === "string" && detail.icon.startsWith("https://")) return detail.icon;
-  }
   const wowhead = await fetch(`https://www.wowhead.com/forever/item=${itemId}&xml`, { headers: { Accept: "application/xml, text/xml" }, signal: AbortSignal.timeout(6500) }).catch(() => null);
   return wowhead?.ok ? iconFromWowheadXml(await wowhead.text(), itemId) : null;
 }

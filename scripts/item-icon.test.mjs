@@ -9,11 +9,9 @@ test("accepts only the requested Wowhead item and a safe icon name", () => {
   assert.equal(iconFromWowheadXml('<item id="273289"><icon>https://evil.example/a</icon></item>', 273289), null);
 });
 
-test("serves a Forever item icon when Everloot has no item record", async () => {
+test("serves a Forever item icon from Wowhead XML", async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = async (url) => String(url).includes("everloot.app")
-    ? { ok: false }
-    : { ok: true, text: async () => '<wowhead><item id="273289"><icon>INV_Pants_Cloth_05</icon></item></wowhead>' };
+  globalThis.fetch = async () => ({ ok: true, text: async () => '<wowhead><item id="273289"><icon>INV_Pants_Cloth_05</icon></item></wowhead>' });
   try {
     const response = await handler({ httpMethod: "GET", queryStringParameters: { id: "273289" } });
     assert.equal(response.statusCode, 200);
