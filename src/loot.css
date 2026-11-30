@@ -54,8 +54,13 @@
 .loot-panel-copy{margin:0 0 20px}
 .loot-search{position:relative;display:flex!important;flex-direction:row!important;align-items:center;gap:9px;margin-bottom:19px;padding-left:12px;border:1px solid #59675c;border-radius:7px;background:#0f1711;color:#91a798}
 .loot-search input{border:0;box-shadow:none!important;padding-left:0}
-.loot-boss{border-top:1px solid #ffffff16;margin-top:10px;padding-top:14px}
-.loot-boss h3{margin:0 0 8px;color:#cfb577;font-size:15px}
+.loot-boss{margin-top:10px;border:1px solid #ffffff22;border-radius:8px;background:#121b15;overflow:hidden}
+.loot-boss summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:11px 15px;color:#e3c98d;font-size:15px;font-weight:800;cursor:pointer;list-style:none}
+.loot-boss summary::-webkit-details-marker{display:none}
+.loot-boss summary::after{content:"+";color:#d8c089;font-size:21px;line-height:1}
+.loot-boss[open] summary::after{content:"−"}
+.loot-boss summary span{margin-left:auto;color:#aebfab;font-size:13px;font-weight:600}
+.loot-boss>.loot-item-block{padding:0 15px}
 .loot-item{display:flex;align-items:center;gap:12px;min-height:66px;padding:10px 0;border-top:1px solid #ffffff0f}
 .loot-item-block{border-top:1px solid #ffffff13}
 .loot-item-block .loot-item{border-top:0}
@@ -182,6 +187,27 @@
 .loot-search{min-height:48px}
 .loot-search:focus-within{border-color:#e7c883;box-shadow:0 0 0 3px #d0b77930}
 .loot-search input{min-height:44px}
+.loot-app .loot-search input:focus-visible{outline:none;box-shadow:none}
+.loot-reserve-panel{padding:0}
+.loot-reserve-summary{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:92px;padding:21px 25px;cursor:pointer;list-style:none}
+.loot-reserve-summary::-webkit-details-marker{display:none}
+.loot-reserve-summary::after{content:"+";color:#e3c98d;font-size:26px;line-height:1}
+.loot-reserve-panel[open]>.loot-reserve-summary::after{content:"−"}
+.loot-reserve-summary h2{margin:6px 0 0}
+.loot-reserve-count{margin-left:auto;color:#d6c18f;font-size:14px;white-space:nowrap}
+.loot-reserve-content{padding:0 25px 24px}
+.loot-reserve-content .loot-empty{margin-top:4px;padding:22px}
+.loot-empty-catalog strong{display:block;color:#e5eee3;font-size:16px}
+.loot-empty-catalog p{margin:7px 0 14px;color:#b9c9b9;font-size:14px}
+.loot-empty-catalog button{margin-top:3px}
+.loot-loading{display:flex;align-items:center;gap:12px;color:#d5dfd1;font-size:15px}
+.loot-input-wrap{position:relative;display:block;width:100%}
+.loot-input-wrap input{padding-right:44px}
+.loot-input-spinner{position:absolute;top:50%;right:14px;transform:translateY(-50%);width:18px;height:18px;pointer-events:none;color:#d7c18d}
+.loot-spinner{animation:loot-spin .8s linear infinite}
+@keyframes loot-spin{to{transform:rotate(360deg)}}
+.loot-input-spinner{animation:loot-input-spin .8s linear infinite}
+@keyframes loot-input-spin{to{transform:translateY(-50%) rotate(360deg)}}
 .loot-card,.loot-gate{padding:26px}
 .loot-admin-card form,.loot-dev-card form{gap:16px}
 .loot-sync-controls{display:grid;gap:10px;margin:20px 0 24px;padding:16px;border:1px solid #ffffff27;border-radius:9px;background:#111a14}
@@ -206,6 +232,19 @@
 .loot-class-icon.is-large{width:46px;height:46px;border-radius:9px;font-size:20px}
 .loot-class-icon img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .loot-priority-row .loot-class-icon{margin-left:1px}
+.loot-roster-page{display:grid;gap:20px}
+.loot-roster-page .loot-create-heading{margin:8px 0 0}
+.loot-roster-tabs{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid #ffffff26;padding-bottom:10px}
+.loot-roster-tabs button{min-height:44px;padding:10px 16px;border:1px solid #ffffff2c;border-radius:8px;background:#17221b;color:#d8e2d6;font-weight:700;cursor:pointer}
+.loot-roster-tabs button.active{border-color:#d6b979;background:#2b2c20;color:#ffe5a8}
+.loot-roster-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-top:18px}
+.loot-roster-person{display:flex;align-items:center;gap:12px;min-width:0;min-height:70px;padding:12px;border:1px solid #ffffff20;border-radius:8px;background:#141f18}
+.loot-roster-person>div,.loot-priority-row>div:not(.loot-priority-actions){min-width:0;flex:1}
+.loot-roster-person strong,.loot-roster-person small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.loot-roster-person small{margin-top:3px;color:#adbdad;font-size:13px}
+.loot-role-badge{padding:5px 8px;border-radius:5px;background:#52482c;color:#f4dda4;font-size:12px;text-transform:capitalize}
+.loot-priority-actions{display:flex;gap:4px;margin-left:auto}
+.loot-priority-controls{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:18px}
 .loot-sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
 @media(max-width:640px){
   .loot-header{padding:14px 4vw}
@@ -213,6 +252,10 @@
   .loot-header nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}
   .loot-main{width:92vw}
   .loot-card,.loot-gate{padding:20px}
+  .loot-reserve-panel{padding:0}
+  .loot-reserve-summary{padding:18px 20px}
+  .loot-reserve-content{padding:0 20px 20px}
+  .loot-reserve-summary h2{font-size:19px}
   .loot-event-hero{padding:24px}
   .loot-event-list-heading{align-items:start;flex-direction:column}
   .loot-event-list-heading button,.loot-selected-event-header .loot-inline,.loot-selected-event-header .loot-inline button{width:100%}
