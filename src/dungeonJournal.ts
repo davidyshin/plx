@@ -1,5 +1,5 @@
 export type JournalItem = { name: string; wow_item_id: number };
-export type JournalBoss = { name: string; npc_id: number | null; items: JournalItem[] };
+export type JournalBoss = { name: string; npc_id: number | null; is_rare: boolean; items: JournalItem[] };
 export type JournalInstance = { name: string; content_type: "dungeon"; bosses: JournalBoss[] };
 
 // Read only literal tables. Never execute the addon file as Lua or JavaScript.
@@ -59,7 +59,7 @@ function bossRows(instance: string): JournalBoss[] {
       if (!match || Number(match[3]) < 2) return [];
       return [{ wow_item_id: Number(match[1]), name: match[2] }];
     }) : [];
-    return [{ name, npc_id: Number.isSafeInteger(id) && id > 0 ? id : null, items }];
+    return [{ name, npc_id: Number.isSafeInteger(id) && id > 0 ? id : null, is_rare: /\brare\s*=\s*true\b/.test(row), items }];
   });
 }
 

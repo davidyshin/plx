@@ -62,6 +62,8 @@
 .loot-boss summary>span:last-child{margin-left:auto;color:#aebfab;font-size:13px;font-weight:600;white-space:nowrap}
 .loot-boss-identity{display:flex;align-items:center;gap:12px;min-width:0;color:#e3c98d}
 .loot-boss-identity>span:last-child{overflow-wrap:anywhere}
+.loot-boss-name{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.loot-rare-badge{display:inline-flex;align-items:center;border:1px solid #ba9860;border-radius:999px;padding:2px 7px;color:#f0d6a0;background:#4b3922;font-size:11px;font-weight:800;line-height:1.3;white-space:nowrap}
 .loot-boss-art{position:relative;display:grid;place-items:center;flex:none;width:44px;height:44px;overflow:hidden;border:1px solid #806d4b;border-radius:7px;background:#263127;color:#d4bb80}
 .loot-boss-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .loot-boss-empty{padding:12px 16px 16px;color:#aebfab;font-size:13px}
@@ -73,9 +75,17 @@
 .loot-item-art img,.loot-my-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .loot-my-art{width:34px;height:34px;border-radius:5px}
 .loot-won{display:inline-flex;align-items:center;gap:6px;color:#b8dfb5;font-size:12px;font-weight:800}
-.loot-contenders{display:grid;gap:6px;margin:0 0 12px 58px}
-.loot-contenders>div{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#aebfb0;font-size:12px}
+.loot-contenders{display:grid;gap:8px;margin:0 0 12px 58px}
+.loot-contenders-title{color:#c5d5c4;font-size:12px}
+.loot-contender{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 10px;border:1px solid #ffffff19;border-radius:7px;background:#1b271d;color:#dce7da}
+.loot-contender-person{display:flex;align-items:center;gap:9px;flex:1;min-width:0}
+.loot-contender-person>span:last-child{display:grid;gap:2px;min-width:0}
+.loot-contender-person b{overflow-wrap:anywhere;font-size:13px}
+.loot-contender-person small{color:#aebfb0;font-size:12px}
+.loot-next-winner{color:#e5cb8c;font-size:12px;white-space:nowrap}
 .loot-contenders button{min-height:30px;padding:5px 9px;font-size:11px}
+.loot-edit-trigger{width:100%;justify-content:center}
+@media(max-width:640px){.loot-contender{flex-wrap:wrap}.loot-contender button{width:100%}}
 .loot-item-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .loot-item-info b{font-size:14px;overflow-wrap:anywhere}
 .loot-item-info small{color:#8ea092;font-size:12px}
