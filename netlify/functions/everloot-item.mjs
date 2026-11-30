@@ -53,8 +53,9 @@ export async function handler(event) {
       const params = new URLSearchParams({ query, kind, limit: "20" });
       const body = await everloot(`/api/tools/search_knowledge?${params}`);
       const results = (Array.isArray(body?.answer?.hits) ? body.answer.hits : [])
-        .filter((hit) => hit.kind === kind && Number.isSafeInteger(hit.gameId) && hit.gameId > 0 && typeof hit.name === "string")
-        .map((hit) => ({ id: hit.gameId, name: hit.name }))
+        .filter((hit) => hit.kind === kind && typeof hit.name === "string")
+        .map((hit) => ({ id: Number(kind === "instance" ? hit.extId ?? hit.gameId : hit.gameId), name: hit.name }))
+        .filter((hit) => Number.isSafeInteger(hit.id) && hit.id > 0)
         .filter((hit) => hit.name.toLowerCase().includes(query.toLowerCase()))
         .slice(0, 10);
       return json(200, { results });
